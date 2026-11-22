@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,6 +18,7 @@ type Config struct {
 	Plug       string
 	PlugHost   string
 	Pin        string
+	DHTType    string
 	I2CBus     string
 	ADCAddr    uint8
 	Sample     time.Duration
@@ -34,7 +36,8 @@ func LoadConfig(args []string) (Config, error) {
 	addr := fs.String("addr", ":8080", "HTTP listen address")
 	plug := fs.String("plug", "WeMo Switch", "WeMo friendly name to discover")
 	plugHost := fs.String("plug-host", "", "WeMo host/IP instead of SSDP discovery")
-	pin := fs.String("pin", "GPIO4", "DHT11 data pin (physical pin 7 on a Pi)")
+	pin := fs.String("pin", "GPIO4", "DHT data pin (physical pin 7 on a Pi)")
+	dhtType := fs.String("dht", "dht12", "DHT sensor type: dht12 (default) or dht11")
 	i2cBus := fs.String("i2c", "", "I2C bus for the light/ADC sensors (empty = first available)")
 	adcAddrText := fs.String("adc-addr", "0x48", "I2C address of the ADS1115 for the soil probes")
 	sample := fs.Duration("sample", 30*time.Second, "sensor sampling interval")
@@ -59,12 +62,17 @@ func LoadConfig(args []string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("bad soil config: %w", err)
 	}
+	kind := strings.ToLower(strings.TrimSpace(*dhtType))
+	if kind != "dht12" && kind != "dht11" {
+		return Config{}, fmt.Errorf("bad -dht %q (use dht12 or dht11)", *dhtType)
+	}
 
 	cfg := Config{
 		Addr:       *addr,
 		Plug:       *plug,
 		PlugHost:   *plugHost,
 		Pin:        *pin,
+		DHTType:    kind,
 		I2CBus:     *i2cBus,
 		ADCAddr:    uint8(adcAddr),
 		Sample:     *sample,

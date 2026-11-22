@@ -4,7 +4,6 @@ import (
 	"log"
 	"time"
 
-	dht "github.com/MichaelS11/go-dht"
 	"periph.io/x/conn/v3/i2c/i2creg"
 )
 
@@ -14,7 +13,7 @@ type realSampler struct {
 	soil []SoilConfig
 	bus  interface{ Close() error }
 
-	dhtDev *dht.DHT
+	dhtDev *dhtSensor
 	dhtErr string
 
 	veml    *veml7700
@@ -30,15 +29,12 @@ type realSampler struct {
 func newRealSampler(cfg Config) *realSampler {
 	r := &realSampler{soil: cfg.Soil}
 
-	if err := dht.HostInit(); err != nil {
-		r.dhtErr = "host init: " + err.Error()
-		log.Printf("sensor: periph host init: %v", err)
-	} else if dev, err := dht.NewDHT(cfg.Pin, dht.Celsius, "dht11"); err != nil {
+	if dev, err := newDHTSensor(cfg.Pin, cfg.DHTType); err != nil {
 		r.dhtErr = err.Error()
-		log.Printf("sensor: DHT11 on %s: %v", cfg.Pin, err)
+		log.Printf("sensor: %s on %s: %v", cfg.DHTType, cfg.Pin, err)
 	} else {
 		r.dhtDev = dev
-		log.Printf("sensor: DHT11 sampling on %s", cfg.Pin)
+		log.Printf("sensor: %s sampling on %s", cfg.DHTType, cfg.Pin)
 	}
 
 	bus, err := i2creg.Open(cfg.I2CBus)
@@ -78,6 +74,9 @@ func newRealSampler(cfg Config) *realSampler {
 }
 
 func (r *realSampler) Close() error {
+	if r.dhtDev != nil {
+		_ = r.dhtDev.Close()
+	}
 	if r.bus == nil {
 		return nil
 	}
@@ -87,7 +86,7 @@ func (r *realSampler) Close() error {
 func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time) {
 	if r.dhtDev == nil {
 		markErr(&snap.DHTOK, &snap.DHTError, r.dhtErr)
-	} else if humidity, temperature, err := r.dhtDev.ReadRetry(11); err != nil {
+	} else if humidity, temperature, err := r.dhtDev.ReadRetry(5); err != nil {
 		markErr(&snap.DHTOK, &snap.DHTError, err.Error())
 		log.Printf("sensor: DHT11 read: %v", err)
 	} else {

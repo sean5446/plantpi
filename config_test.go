@@ -10,7 +10,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != ":8080" || cfg.Plug != "WeMo Switch" || cfg.Pin != "GPIO4" {
+	if cfg.Addr != ":8080" || cfg.Plug != "WeMo Switch" || cfg.Pin != "GPIO4" || cfg.DHTType != "dht12" {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 	if cfg.ADCAddr != 0x48 || cfg.Sample != 30*time.Second {
@@ -44,6 +44,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 func TestLoadConfigErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"-adc-addr", "nope"},
+		{"-dht", "dht22"},
 		{"-soil-names", "a,b,c,d,e"},
 		{"-not-a-flag"},
 	} {
