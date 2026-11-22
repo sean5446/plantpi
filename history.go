@@ -5,7 +5,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -13,11 +12,6 @@ import (
 type metricLink struct {
 	Key   string
 	Label string
-}
-
-type historyRow struct {
-	Time  string
-	Value string
 }
 
 type historyView struct {
@@ -28,7 +22,6 @@ type historyView struct {
 	Range   string
 	Metrics []metricLink
 	Chart   template.HTML
-	Rows    []historyRow
 	Error   string
 }
 
@@ -93,12 +86,6 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 		view.Error = err.Error()
 	} else {
 		view.Chart = chartSVG(points)
-		for i := len(points) - 1; i >= 0 && len(view.Rows) < 200; i-- {
-			view.Rows = append(view.Rows, historyRow{
-				Time:  points[i].Time.Format("2006-01-02 15:04:05"),
-				Value: strconv.FormatFloat(points[i].Value, 'f', 1, 64),
-			})
-		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.tmpl.ExecuteTemplate(w, "history.html", view); err != nil {

@@ -17,9 +17,7 @@
     .chart .grid { stroke: #8885; stroke-width: 1; }
     .chart .axis { fill: #888; font-size: 11px; }
     .chart .line { fill: none; stroke: #2e7d32; stroke-width: 2; }
-    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-    th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #8884; }
-    th { font-size: .78rem; text-transform: uppercase; opacity: .7; }
+    .small { font-size: .78rem; }
     .error { color: #c62828; }
   </style>
 </head>
@@ -39,14 +37,6 @@
   <div class="card">
     <h2>{{.Label}} <span class="muted">{{.Unit}}</span></h2>
     {{.Chart}}
-  </div>
-
-  <div class="card">
-    <h2>Recent readings</h2>
-    <table>
-      <thead><tr><th>Time</th><th>Value ({{.Unit}})</th></tr></thead>
-      <tbody>{{range .Rows}}<tr><td>{{.Time}}</td><td>{{.Value}}</td></tr>{{end}}</tbody>
-    </table>
   </div>
 
   <p class="muted small"><a href="/">Dashboard</a> &middot; <a href="/status">JSON status</a> &middot; <a href="/logs">Logs</a></p>

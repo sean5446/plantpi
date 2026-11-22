@@ -27,8 +27,10 @@
     .pill.state-off { background: #616161; color: white; }
     .banner { border-radius: 8px; padding: .7rem .9rem; margin: .8rem 0; }
     .banner.demo { background: #1565c0; color: white; }
-    .banner.warn { background: #f9a825; color: #222; }
+    .banner.warn { background: #f9a825; color: #222; font-size: 1rem; }
     .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+    .banner.warn summary { opacity: 1; cursor: pointer; }
+    .banner.warn[open] summary { margin-bottom: .3rem; }
     label { display: block; margin: .6rem 0; }
     input[type=time] { font-size: 1rem; padding: .3rem; }
     button { font-size: .95rem; padding: .45rem .8rem; margin: .2rem .3rem .2rem 0; cursor: pointer; }
@@ -61,10 +63,10 @@
 
   {{if .Demo}}<div class="banner demo"><strong>Preview mode.</strong> Simulated readings and a fake grow light — no hardware or network calls.</div>{{end}}
   {{if .Warnings}}
-    <div class="banner warn">
-      <strong>Needs attention:</strong>
+    <details class="banner warn">
+      <summary><strong>Needs attention:</strong> {{len .Warnings}} issue{{if ne (len .Warnings) 1}}s{{end}}</summary>
       <ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>
-    </div>
+    </details>
   {{end}}
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Message}}<p class="message">{{.Message}}</p>{{end}}

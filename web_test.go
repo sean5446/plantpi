@@ -100,6 +100,7 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	body := recorder.Body.String()
 	for _, want := range []string{
 		"Light spectrum", "Grow light", "class=\"band", "Needs attention",
+		`<details class="banner warn">`, "2 issues</summary>",
 		"style=\"height:", "background:",
 		"<h3>Light</h3>", "<h3>Climate</h3>", "<h3>Moisture</h3>",
 		"Plant A", "Plant D", "Probe details",
@@ -225,9 +226,12 @@ func TestHistoryPage(t *testing.T) {
 		t.Fatalf("/history returned %d", recorder.Code)
 	}
 	body := recorder.Body.String()
-	for _, want := range []string{"Temperature history", "<svg", "Recent readings", "71.8"} {
+	for _, want := range []string{"Temperature history", "<svg", `class="line"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("history page missing %q", want)
 		}
+	}
+	if strings.Contains(body, "Recent readings") || strings.Contains(body, "<table") {
+		t.Error("history page still renders the redundant readings table")
 	}
 }
