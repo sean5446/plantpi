@@ -226,7 +226,7 @@ func TestHistoryPage(t *testing.T) {
 		t.Fatalf("/history returned %d", recorder.Code)
 	}
 	body := recorder.Body.String()
-	for _, want := range []string{"Temperature history", "<svg", `class="line"`} {
+	for _, want := range []string{"Temperature history", "<svg", `class="line"`, "<h3>Climate</h3>", "<h3>Light</h3>", "<h3>Moisture</h3>", "<h3>Grow light</h3>", `class="active"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("history page missing %q", want)
 		}

@@ -14,23 +14,20 @@ type metricLink struct {
 	Label string
 }
 
-type historyView struct {
-	Now     string
-	Metric  string
-	Label   string
-	Unit    string
-	Range   string
+type metricGroup struct {
+	Name    string
 	Metrics []metricLink
-	Chart   template.HTML
-	Error   string
 }
 
-var baseMetrics = []metricLink{
-	{"temp", "Temperature"},
-	{"humidity", "Humidity"},
-	{"lux", "Light level"},
-	{"white", "Unfiltered light"},
-	{"light", "Grow light on/off"},
+type historyView struct {
+	Now    string
+	Metric string
+	Label  string
+	Unit   string
+	Range  string
+	Groups []metricGroup
+	Chart  template.HTML
+	Error  string
 }
 
 func metricInfo(metric string) (label, unit string) {
@@ -55,15 +52,26 @@ func metricInfo(metric string) (label, unit string) {
 	return metric, ""
 }
 
-func (s *Server) metricLinks() []metricLink {
-	links := append([]metricLink(nil), baseMetrics...)
+// metricGroups mirrors the dashboard's Light / Climate / Moisture grouping so
+// the history picker is easy to scan.
+func (s *Server) metricGroups() []metricGroup {
+	light := []metricLink{
+		{"lux", "Light level"},
+		{"white", "Unfiltered light"},
+	}
 	for _, name := range as7343ChannelNames {
-		links = append(links, metricLink{"spectrum:" + name, name})
+		light = append(light, metricLink{"spectrum:" + name, name})
 	}
+	moisture := []metricLink{}
 	for _, probe := range s.sensor.Snapshot().Soil {
-		links = append(links, metricLink{"soil:" + probe.Name, probe.Name + " moisture"})
+		moisture = append(moisture, metricLink{"soil:" + probe.Name, probe.Name})
 	}
-	return links
+	return []metricGroup{
+		{"Climate", []metricLink{{"temp", "Temperature"}, {"humidity", "Humidity"}}},
+		{"Light", light},
+		{"Moisture", moisture},
+		{"Grow light", []metricLink{{"light", "On/off"}}},
+	}
 }
 
 func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
@@ -73,13 +81,13 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	label, unit := metricInfo(metric)
 	view := historyView{
-		Now:     time.Now().Format("2006-01-02 15:04:05 MST"),
-		Metric:  metric,
-		Label:   label,
-		Unit:    unit,
-		Range:   "24h detail · 1y hourly",
-		Metrics: s.metricLinks(),
-		Chart:   chartSVG(nil),
+		Now:    time.Now().Format("2006-01-02 15:04:05 MST"),
+		Metric: metric,
+		Label:  label,
+		Unit:   unit,
+		Range:  "24h detail · 1y hourly",
+		Groups: s.metricGroups(),
+		Chart:  chartSVG(nil),
 	}
 	points, err := s.history.Series(metric, time.Now().Add(-rollupRetention))
 	if err != nil {
