@@ -16,6 +16,22 @@ func openTestStore(t *testing.T) *store {
 	return s
 }
 
+func TestNilStoreIsSafe(t *testing.T) {
+	var s *store
+	if err := s.Save(initialSensorSnapshot(nil), PlugSnapshot{}); err != nil {
+		t.Errorf("nil store Save: %v", err)
+	}
+	if err := s.SaveSettings(Settings{DHT: 60}); err != nil {
+		t.Errorf("nil store SaveSettings: %v", err)
+	}
+	if got := s.LoadSettings(Settings{DHT: 60}); got.DHT != 60 {
+		t.Errorf("nil store LoadSettings = %+v", got)
+	}
+	if _, err := s.Series("temp", time.Now().Add(-time.Hour)); err != nil {
+		t.Errorf("nil store Series: %v", err)
+	}
+}
+
 func TestStoreSeries(t *testing.T) {
 	soil, err := parseSoilConfig("Plant A", "", "")
 	if err != nil {

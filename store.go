@@ -74,6 +74,9 @@ func (s *store) Save(snap SensorSnapshot, plug PlugSnapshot) error {
 
 // saveAt is also used by tests to build a history with known timestamps.
 func (s *store) saveAt(now time.Time, snap SensorSnapshot, plug PlugSnapshot) error {
+	if s == nil {
+		return nil
+	}
 	if err := s.insertReading(now, snap, plug); err != nil {
 		return err
 	}
@@ -115,6 +118,9 @@ func (s *store) prune(now time.Time) error {
 // one-minute history interval that is at most 60 small rows, so there is no
 // need for incremental counters or fragile JSON SQL.
 func (s *store) rollupHour(bucket int64) error {
+	if s == nil {
+		return nil
+	}
 	rows, err := s.db.Query(`SELECT temp_f, humidity, lux, white, channels, soil, light_on
 		FROM readings WHERE ts >= ? AND ts < ?`, bucket, bucket+hourSeconds)
 	if err != nil {
