@@ -1,8 +1,9 @@
 # plantpi (Go demo)
 
-A single Go binary for a Raspberry Pi Zero W that:
+A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
 
-- reads a **DHT11** (temperature + humidity) on **physical pin 7 / BCM GPIO4**,
+- reads a **DHT12** (temperature + humidity) on **physical pin 7 / BCM GPIO4**
+  (`-dht dht11` selects a DHT11 instead),
 - reads a **VEML7700** lux sensor, an **AS7343** 14-channel spectral sensor, and up
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
 - controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
@@ -15,9 +16,9 @@ State is in memory only; everything resets when the process restarts. There is n
 
 | Device | Pi Zero W pin | Notes |
 | --- | --- | --- |
-| DHT11 VCC | 1 (3V3) | Do **not** use 5 V on the GPIO. |
-| DHT11 GND | 6 (GND) | |
-| DHT11 DATA | 7 (GPIO4) | Needs a 4.7 kΩ pull-up to 3V3 unless your breakout has one. |
+| DHT12 VCC | 1 (3V3) | Do **not** use 5 V on the GPIO. |
+| DHT12 GND | 6 (GND) | |
+| DHT12 DATA | 7 (GPIO4) | Needs a 4.7 kΩ pull-up to 3V3 unless your breakout has one. |
 | VEML7700 / AS7343 SDA | 2 (GPIO2) | STEMMA QT / Qwiic cable. |
 | VEML7700 / AS7343 SCL | 3 (GPIO5) | STEMMA QT / Qwiic cable. |
 | VEML7700 / AS7343 / ADS1115 VCC | 1 (3V3) | |
@@ -75,7 +76,8 @@ Useful flags:
 -addr      listen address (default :8080)
 -plug      WeMo friendly name (default "WeMo Switch")
 -plug-host use this host/IP instead of SSDP discovery
--pin       DHT11 data pin name (default GPIO4)
+-pin       DHT data pin name (default GPIO4)
+-dht       dht12 (default) or dht11
 -i2c       I2C bus name/number (default: first available, usually /dev/i2c-1)
 -adc-addr  ADS1115 I2C address for the soil probes (default 0x48)
 -soil-names  comma-separated probe names for AIN0..AIN3 (default soil1..soil4)
@@ -133,9 +135,9 @@ multiplexed by the Go runtime):
 
 - The HTTP server runs on the main goroutine; `net/http` starts a goroutine per
   request. Handlers only read cached snapshots and never touch hardware.
-- One `sensor.Run` goroutine samples the DHT11, VEML7700, AS7343, and ADS1115
+- One `sensor.Run` goroutine samples the DHT12, VEML7700, AS7343, and ADS1115
   **sequentially** — not one thread per sensor. That keeps the shared I²C bus
-  access serialized and respects the DHT11's timing. Every sample writes a new
+  access serialized and respects the DHT's timing. Every sample writes a new
   snapshot behind an `RWMutex`; readers get a copy.
 - One `plug.Connect` goroutine does SSDP discovery at startup. Failed calls
   re-open the plug on demand rather than blocking startup.
@@ -143,7 +145,7 @@ multiplexed by the Go runtime):
   UI action. It only sends a WeMo command when the desired state changes.
 
 Cadence: sensors every `-sample` (30 s default; demo mode uses 2 s), scheduler
-every 10 s, web pages on each request. A DHT11 retry burst can stretch one sensor
+every 10 s, web pages on each request. A DHT retry burst can stretch one sensor
 cycle beyond the nominal interval. I²C devices are initialized once at startup,
 so a missing device needs a restart to be picked up later. All state is in
 memory and resets on restart.
@@ -159,7 +161,7 @@ LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:
   "status": "warning",
   "warnings": ["Plant C: disconnected — ..."],
   "sensor": {
-    "temperature_c": 22.1,
+    "temperature_f": 71.8,
     "humidity_pct": 54,
     "dht11_ok": true, "dht11_status": "ok",
     "lux": 8400, "veml7700_ok": true, "veml7700_status": "ok",
@@ -195,7 +197,9 @@ trusted LAN.
 
 - The Pi Zero W has no battery-backed clock. Make sure NTP/network time is correct
   after a reboot before relying on the schedule.
-- The DHT11 reads whole degrees and whole percent, with a 1–2 s minimum between
-  reads. The sampler retries failed reads and caches the last good value.
+- The DHT12 reads tenths of a degree/percent (DHT11 reads whole units), with a
+  2 s minimum between reads. The sampler retries failed frames and caches the
+  last good value. Temperature is reported in °F on the dashboard and in
+  `/status` as `temperature_f`.
 - WeMo discovery uses SSDP and can take a few seconds. If your plug changes
   addresses or discovery is unreliable across VLANs, use `-plug-host <ip>`.

@@ -12,6 +12,9 @@ const (
 	statusDisconnected = "disconnected"
 )
 
+// toF converts the sensor's native Celsius reading for the dashboard and JSON.
+func toF(c float64) float64 { return c*9/5 + 32 }
+
 func statusFor(ok bool, lastGood *time.Time) string {
 	if ok {
 		return statusOK
@@ -56,7 +59,7 @@ type SoilSnapshot struct {
 // SensorSnapshot is a point-in-time copy of all sensor readings. Page requests
 // and /status only read this, never the hardware.
 type SensorSnapshot struct {
-	TemperatureC float64 `json:"temperature_c"`
+	TemperatureF float64 `json:"temperature_f"`
 	HumidityPct  float64 `json:"humidity_pct"`
 	DHTOK        bool    `json:"dht11_ok"`
 	DHTError     string  `json:"dht11_error,omitempty"`
@@ -188,7 +191,7 @@ func (s *Sensor) SampleNow() {
 
 func (s *Sensor) Run(ctx context.Context, interval time.Duration) {
 	if interval < 2*time.Second {
-		interval = 2 * time.Second // DHT11 needs at least ~2 s between reads
+		interval = 2 * time.Second // DHT sensors need at least ~2 s between reads
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

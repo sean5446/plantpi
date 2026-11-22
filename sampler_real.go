@@ -88,9 +88,9 @@ func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time) {
 		markErr(&snap.DHTOK, &snap.DHTError, r.dhtErr)
 	} else if humidity, temperature, err := r.dhtDev.ReadRetry(5); err != nil {
 		markErr(&snap.DHTOK, &snap.DHTError, err.Error())
-		log.Printf("sensor: DHT11 read: %v", err)
+		log.Printf("sensor: DHT read: %v", err)
 	} else {
-		snap.TemperatureC = temperature
+		snap.TemperatureF = toF(temperature)
 		snap.HumidityPct = humidity
 		markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
 	}

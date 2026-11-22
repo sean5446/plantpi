@@ -56,7 +56,7 @@ func (d *demoSampler) Sample(snap *SensorSnapshot, now time.Time) {
 		return math.Sin(float64(now.Unix())/17 + offset)
 	}
 
-	snap.TemperatureC = 22.0 + 2.5*wave(0)
+	snap.TemperatureF = toF(22.0 + 2.5*wave(0))
 	snap.HumidityPct = 55 + 8*wave(1.7)
 	markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
 

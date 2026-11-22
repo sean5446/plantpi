@@ -90,7 +90,7 @@
     <div class="grid">
       <div class="metric">
         <div class="label">Air temperature <span class="pill {{.Sensor.DHTStatus}}">{{.Sensor.DHTStatus}}</span></div>
-        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureC}} &deg;C{{else}}&mdash;{{end}}</div>
+        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureF}} &deg;F{{else}}&mdash;{{end}}</div>
       </div>
       <div class="metric">
         <div class="label">Humidity</div>
