@@ -23,6 +23,9 @@ type Config struct {
 	ADCAddr    uint8
 	Sample     time.Duration
 	DB         string
+	LogFile    string
+	LogMaxMB   int
+	LogKeep    int
 	Soil       []SoilConfig
 	Demo       bool
 	DemoFaults bool
@@ -43,6 +46,9 @@ func LoadConfig(args []string) (Config, error) {
 	adcAddrText := fs.String("adc-addr", "0x48", "I2C address of the ADS1115 for the soil probes")
 	sample := fs.Duration("sample", 30*time.Second, "sensor sampling interval")
 	db := fs.String("db", "plantpi.db", "SQLite history file (empty disables logging)")
+	logFile := fs.String("log-file", "plantpi.log", "log file (empty disables file logging)")
+	logMaxMB := fs.Int("log-max-mb", 1, "rotate the log file after this many MiB")
+	logKeep := fs.Int("log-keep", 3, "number of rotated log files to keep")
 	soilNames := fs.String("soil-names", "soil1,soil2,soil3,soil4", "comma-separated probe names (AIN0..AIN3)")
 	soilDry := fs.String("soil-dry", "", "comma-separated dry voltages, one per probe")
 	soilWet := fs.String("soil-wet", "", "comma-separated wet voltages, one per probe")
@@ -68,6 +74,9 @@ func LoadConfig(args []string) (Config, error) {
 	if kind != "dht12" && kind != "dht11" {
 		return Config{}, fmt.Errorf("bad -dht %q (use dht12 or dht11)", *dhtType)
 	}
+	if *logFile != "" && (*logMaxMB < 1 || *logKeep < 1) {
+		return Config{}, fmt.Errorf("log rotation needs -log-max-mb >= 1 and -log-keep >= 1")
+	}
 
 	cfg := Config{
 		Addr:       *addr,
@@ -79,6 +88,9 @@ func LoadConfig(args []string) (Config, error) {
 		ADCAddr:    uint8(adcAddr),
 		Sample:     *sample,
 		DB:         *db,
+		LogFile:    *logFile,
+		LogMaxMB:   *logMaxMB,
+		LogKeep:    *logKeep,
 		Soil:       soil,
 		Demo:       *demo,
 		DemoFaults: *demoFaults,

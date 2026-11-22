@@ -25,6 +25,17 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 
+	writers := []io.Writer{os.Stderr, logs}
+	if cfg.LogFile != "" {
+		fileLog, err := newRotatingLog(cfg.LogFile, cfg.LogMaxMB, cfg.LogKeep)
+		if err != nil {
+			log.Fatalf("log file: %v", err)
+		}
+		defer fileLog.Close()
+		writers = append(writers, fileLog)
+	}
+	log.SetOutput(io.MultiWriter(writers...))
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
