@@ -50,7 +50,34 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /history", s.historyPage)
 	mux.HandleFunc("GET /logs", s.logsPage)
 	mux.HandleFunc("GET /healthz", s.healthz)
-	return mux
+	return logRequests(mux)
+}
+
+// statusWriter records the response code so access logs show redirects and
+// errors, which is useful when debugging access from another device.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recorder := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(recorder, r)
+		log.Printf("http: %s %s -> %d (%s)", r.Method, r.URL.RequestURI(), recorder.status, r.RemoteAddr)
+	})
 }
 
 type channelView struct {
