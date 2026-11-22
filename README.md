@@ -120,10 +120,50 @@ Open `http://zero.local:8080/`.
 - The scheduler checks every 10 seconds and only sends a WeMo command when the
   desired state changes.
 
-`GET /status` returns a JSON snapshot of all sensor readings (including
-`soil_sensors: [...]`), plug state, and schedule state. The flat `soil_moisture_*`
-fields remain as an alias for probe 0. The service binds to all interfaces and has
-no authentication, so keep it on a trusted LAN.
+### JSON for remote debugging
+
+`GET /status` returns everything the dashboard shows, so another computer on the
+LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:
+
+```json
+{
+  "time": "2026-11-22T10:45:00-05:00",
+  "host": "zero",
+  "demo": false,
+  "status": "warning",
+  "warnings": ["Plant C: disconnected — ..."],
+  "sensor": {
+    "temperature_c": 22.1,
+    "humidity_pct": 54,
+    "dht11_ok": true, "dht11_status": "ok",
+    "lux": 8400, "veml7700_ok": true, "veml7700_status": "ok",
+    "as7343_channels": [ ... ],
+    "as7343_ok": true, "as7343_status": "ok",
+    "soil_sensors": [
+      { "name": "Plant A", "channel": 0, "voltage": 1.28, "pct": 31.0,
+        "ok": true, "status": "ok", "dry_v": 0.6, "wet_v": 2.8 }
+    ],
+    "spectrum": [
+      { "name": "F1 405nm", "channel": 12, "wavelength_nm": 405,
+        "color": "#7b2ff7", "counts": 612, "relative_pct": 36.4, "visible": true }
+    ],
+    "updated_at": "...", "age_seconds": 3, "ok": true, "status": "ok"
+  },
+  "plug": { "name": "WeMo Switch", "on": true, "ok": true, "status": "ok" },
+  "schedule": { "enabled": true, "on": "06:00", "off": "22:00", "desired_on": true }
+}
+```
+
+- `spectrum` contains the same wavelength-ordered bands drawn on the dashboard;
+  `channel` indexes into `as7343_channels` and `relative_pct` is the bar height.
+- `warnings` is the same "Needs attention" list as the UI; `status` is the worst
+  of `ok`, `warning`, `disconnected`.
+- `host` and `demo` make it obvious whether you're looking at the Pi or a local
+  preview.
+- The flat `soil_moisture_*` fields remain as an alias for probe 0.
+
+The service binds to all interfaces and has no authentication, so keep it on a
+trusted LAN.
 
 ## Notes
 

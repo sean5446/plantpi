@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"time"
@@ -20,6 +21,7 @@ type Server struct {
 	plug   PlugControl
 	timer  *Timer
 	demo   bool
+	host   string
 	tmpl   *template.Template
 }
 
@@ -28,7 +30,8 @@ func NewServer(sensor SensorReader, plug PlugControl, timer *Timer, demo bool) (
 	if err != nil {
 		return nil, err
 	}
-	return &Server{sensor: sensor, plug: plug, timer: timer, demo: demo, tmpl: tmpl}, nil
+	host, _ := os.Hostname()
+	return &Server{sensor: sensor, plug: plug, timer: timer, demo: demo, host: host, tmpl: tmpl}, nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -46,14 +49,16 @@ type channelView struct {
 	Value uint16
 }
 
-// spectrumBand is one wavelength channel, ready for the server-rendered chart.
+// spectrumBand is one wavelength channel, used by both the rendered chart and
+// the JSON status endpoint so remote debugging sees the same information.
 type spectrumBand struct {
-	Name       string
-	Wavelength int
-	Color      string
-	Value      uint16
-	Percent    float64
-	Visible    bool
+	Name       string  `json:"name"`
+	Channel    int     `json:"channel"`
+	Wavelength int     `json:"wavelength_nm"`
+	Color      string  `json:"color"`
+	Value      uint16  `json:"counts"`
+	Percent    float64 `json:"relative_pct"`
+	Visible    bool    `json:"visible"`
 }
 
 // spectrumColors maps the AS7343's named channels to their wavelength and
@@ -96,7 +101,7 @@ type pageView struct {
 	Message     string
 }
 
-func addWarning(view *pageView, name, status, detail string) {
+func addWarning(warnings *[]string, name, status, detail string) {
 	if status == "" || status == statusOK {
 		return
 	}
@@ -104,7 +109,72 @@ func addWarning(view *pageView, name, status, detail string) {
 	if detail != "" {
 		message += " — " + detail
 	}
-	view.Warnings = append(view.Warnings, message)
+	*warnings = append(*warnings, message)
+}
+
+// buildWarnings is shared by the HTML page and /status, so a remote machine
+// sees exactly the same "needs attention" list as the dashboard.
+func buildWarnings(sensorSnap SensorSnapshot, plugSnap PlugSnapshot) []string {
+	var warnings []string
+	addWarning(&warnings, "Air sensor", sensorSnap.DHTStatus, sensorSnap.DHTError)
+	addWarning(&warnings, "Light level", sensorSnap.VEMLStatus, sensorSnap.VEMLError)
+	addWarning(&warnings, "Light spectrum", sensorSnap.ASStatus, sensorSnap.ASError)
+	for _, soil := range sensorSnap.Soil {
+		addWarning(&warnings, soil.Name, soil.Status, soil.Error)
+	}
+	addWarning(&warnings, "Grow light", plugSnap.Status, plugSnap.Error)
+	return warnings
+}
+
+// buildSpectrum turns raw channels into wavelength-ordered bands with their
+// relative brightness, for both the chart and /status.
+func buildSpectrum(snap SensorSnapshot) (bands []spectrumBand, max uint16) {
+	for i, value := range snap.Channels {
+		name := "CH" + strconv.Itoa(i)
+		if i < len(as7343ChannelNames) {
+			name = as7343ChannelNames[i]
+		}
+		meta, ok := spectrumColors[name]
+		if !ok {
+			continue // aggregate channels have no single wavelength
+		}
+		if value > max {
+			max = value
+		}
+		bands = append(bands, spectrumBand{
+			Name:       name,
+			Channel:    i,
+			Wavelength: meta.wavelength,
+			Color:      meta.color,
+			Value:      value,
+			Visible:    meta.wavelength <= 700,
+		})
+	}
+	sort.Slice(bands, func(i, j int) bool {
+		return bands[i].Wavelength < bands[j].Wavelength
+	})
+	for i := range bands {
+		if max > 0 {
+			bands[i].Percent = float64(bands[i].Value) / float64(max) * 100
+		}
+		if bands[i].Value > 0 && bands[i].Percent < 2 {
+			bands[i].Percent = 2 // keep tiny readings visible
+		}
+	}
+	return bands, max
+}
+
+func worstStatus(states ...string) string {
+	status := statusOK
+	for _, state := range states {
+		if state == statusDisconnected {
+			return statusDisconnected
+		}
+		if state == statusWarning {
+			status = statusWarning
+		}
+	}
+	return status
 }
 
 func (s *Server) view(r *http.Request) pageView {
@@ -123,13 +193,7 @@ func (s *Server) view(r *http.Request) pageView {
 		LastEvent: timerSnap.LastEvent,
 	}
 
-	addWarning(&view, "Air sensor", sensorSnap.DHTStatus, sensorSnap.DHTError)
-	addWarning(&view, "Light level", sensorSnap.VEMLStatus, sensorSnap.VEMLError)
-	addWarning(&view, "Light spectrum", sensorSnap.ASStatus, sensorSnap.ASError)
-	for _, soil := range sensorSnap.Soil {
-		addWarning(&view, soil.Name, soil.Status, soil.Error)
-	}
-	addWarning(&view, "Grow light", plugSnap.Status, plugSnap.Error)
+	view.Warnings = buildWarnings(sensorSnap, plugSnap)
 
 	switch {
 	case timerSnap.Manual != nil:
@@ -155,33 +219,8 @@ func (s *Server) view(r *http.Request) pageView {
 			name = as7343ChannelNames[i]
 		}
 		view.Channels = append(view.Channels, channelView{Name: name, Value: value})
-
-		meta, ok := spectrumColors[name]
-		if !ok {
-			continue // aggregate channels have no single wavelength
-		}
-		if value > view.SpectrumMax {
-			view.SpectrumMax = value
-		}
-		view.Spectrum = append(view.Spectrum, spectrumBand{
-			Name:       name,
-			Wavelength: meta.wavelength,
-			Color:      meta.color,
-			Value:      value,
-			Visible:    meta.wavelength <= 700,
-		})
 	}
-	sort.Slice(view.Spectrum, func(i, j int) bool {
-		return view.Spectrum[i].Wavelength < view.Spectrum[j].Wavelength
-	})
-	for i := range view.Spectrum {
-		if view.SpectrumMax > 0 {
-			view.Spectrum[i].Percent = float64(view.Spectrum[i].Value) / float64(view.SpectrumMax) * 100
-		}
-		if view.Spectrum[i].Value > 0 && view.Spectrum[i].Percent < 2 {
-			view.Spectrum[i].Percent = 2 // keep tiny readings visible
-		}
-	}
+	view.Spectrum, view.SpectrumMax = buildSpectrum(sensorSnap)
 
 	query := r.URL.Query()
 	view.Message = query.Get("saved")
@@ -233,19 +272,40 @@ func (s *Server) light(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// sensorStatus embeds the raw readings and adds the same spectrum bands the
+// dashboard chart uses.
+type sensorStatus struct {
+	SensorSnapshot
+	Spectrum []spectrumBand `json:"spectrum"`
+}
+
 type statusResponse struct {
-	Time     time.Time      `json:"time"`
-	Sensor   SensorSnapshot `json:"sensor"`
-	Plug     PlugSnapshot   `json:"plug"`
-	Schedule TimerSnapshot  `json:"schedule"`
+	Time     time.Time     `json:"time"`
+	Host     string        `json:"host"`
+	Demo     bool          `json:"demo"`
+	Status   string        `json:"status"`
+	Warnings []string      `json:"warnings"`
+	Sensor   sensorStatus  `json:"sensor"`
+	Plug     PlugSnapshot  `json:"plug"`
+	Schedule TimerSnapshot `json:"schedule"`
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	sensorSnap := s.sensor.Snapshot()
+	plugSnap := s.plug.Snapshot()
+	spectrum, _ := buildSpectrum(sensorSnap)
 	response := statusResponse{
 		Time:     time.Now(),
-		Sensor:   s.sensor.Snapshot(),
-		Plug:     s.plug.Snapshot(),
+		Host:     s.host,
+		Demo:     s.demo,
+		Status:   worstStatus(sensorSnap.Status, plugSnap.Status),
+		Warnings: buildWarnings(sensorSnap, plugSnap),
+		Sensor: sensorStatus{
+			SensorSnapshot: sensorSnap,
+			Spectrum:       spectrum,
+		},
+		Plug:     plugSnap,
 		Schedule: s.timer.Snapshot(),
 	}
 	if err := json.NewEncoder(w).Encode(response); err != nil {
