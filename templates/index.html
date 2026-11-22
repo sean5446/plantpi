@@ -57,7 +57,7 @@
 </head>
 <body>
   <h1>Plant station</h1>
-  <div class="muted">{{.Now}} &middot; Grow light &amp; plant conditions &middot; <a href="/history">History</a> &middot; <a href="/logs">Logs</a></div>
+  <div class="muted">{{.Now}} &middot; Grow light &amp; plant conditions &middot; <a href="/config">Config</a> &middot; <a href="/history">History</a> &middot; <a href="/logs">Logs</a></div>
 
   {{if .Demo}}<div class="banner demo"><strong>Preview mode.</strong> Simulated readings and a fake grow light — no hardware or network calls.</div>{{end}}
   {{if .Warnings}}
@@ -169,12 +169,7 @@
     <p class="muted">Mode: {{.Mode}} &middot; Desired: {{.Desired}}{{if .Next}} &middot; Next: {{.Next}}{{end}}</p>
     {{if .LastEvent}}<p class="muted">Last action: {{.LastEvent}}</p>{{end}}
 
-    <form method="post" action="/timer">
-      <label><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> Enable daily light cycle</label>
-      <label>Lights on at <input type="time" name="on" value="{{.OnTime}}" step="60" required></label>
-      <label>Lights off at <input type="time" name="off" value="{{.OffTime}}" step="60" required></label>
-      <button type="submit">Save schedule</button>
-    </form>
+    <p class="muted small">Daily window and sampling intervals are on the <a href="/config">config page</a>.</p>
 
     <form method="post" action="/light">
       <button name="action" value="on">Force on</button>

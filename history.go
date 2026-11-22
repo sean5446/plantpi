@@ -84,11 +84,11 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 		Metric:  metric,
 		Label:   label,
 		Unit:    unit,
-		Range:   "last 7 days",
+		Range:   "24h detail · 1y hourly",
 		Metrics: s.metricLinks(),
 		Chart:   chartSVG(nil),
 	}
-	points, err := s.history.Series(metric, time.Now().Add(-historyRetention))
+	points, err := s.history.Series(metric, time.Now().Add(-rollupRetention))
 	if err != nil {
 		view.Error = err.Error()
 	} else {

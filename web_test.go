@@ -4,10 +4,19 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func testSettings(sensor *Sensor, timer *Timer) *settingsManager {
+	return newSettingsManager(Settings{
+		On: "18:00", Off: "23:00",
+		DHT: 2, Light: 2, Spectrum: 2, Soil: 2, History: 2,
+	}, nil, sensor, timer)
+}
 
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
@@ -18,7 +27,8 @@ func newTestServer(t *testing.T) *Server {
 	plug := NewDemoPlug()
 	sensor := NewSensor(NewDemoSampler(soil, true), soil)
 	sensor.SampleNow()
-	server, err := NewServer(sensor, plug, NewTimer(plug), nil, newLogBuffer(10), true)
+	timer := NewTimer(plug)
+	server, err := NewServer(sensor, plug, timer, nil, newLogBuffer(10), testSettings(sensor, timer), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,17 +111,75 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	if strings.Contains(body, "Powered through") {
 		t.Error("dashboard still shows the underlying plug device")
 	}
-	for _, want := range []string{"/history?metric=temp", "/history?metric=soil:Plant%20A", "/logs"} {
+	for _, want := range []string{"/history?metric=temp", "/history?metric=soil:Plant%20A", "/logs", "/config"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing link %q", want)
 		}
+	}
+	if strings.Contains(body, `action="/timer"`) {
+		t.Error("dashboard still has the schedule form; it belongs on /config")
+	}
+}
+
+func TestConfigPageUpdatesSettings(t *testing.T) {
+	server := newTestServer(t)
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/config", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("GET /config returned %d", recorder.Code)
+	}
+	if body := recorder.Body.String(); !strings.Contains(body, `action="/config"`) || !strings.Contains(body, `name="dht_s"`) {
+		t.Error("config form is missing schedule or interval fields")
+	}
+
+	form := url.Values{
+		"enabled": {"on"}, "on": {"06:30"}, "off": {"22:15"},
+		"dht_s": {"90"}, "light_s": {"45"}, "spectrum_s": {"300"},
+		"soil_s": {"600"}, "history_s": {"120"},
+	}
+	recorder = httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/config", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("POST /config returned %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	st := server.settings.Get()
+	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 {
+		t.Errorf("settings were not applied: %+v", st)
+	}
+	if got := server.sensor.(*Sensor).Intervals().DHT; got != 90*time.Second {
+		t.Errorf("sensor DHT interval = %v, want 90s", got)
+	}
+	if got := server.timer.Snapshot().On; got != "06:30" {
+		t.Errorf("timer on time = %q, want 06:30", got)
+	}
+}
+
+func TestConfigPageRejectsBadInput(t *testing.T) {
+	server := newTestServer(t)
+	form := url.Values{
+		"on": {"18:00"}, "off": {"23:00"},
+		"dht_s": {"1"}, "light_s": {"45"}, "spectrum_s": {"300"},
+		"soil_s": {"600"}, "history_s": {"120"},
+	}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "/config", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusSeeOther {
+		t.Fatalf("POST /config returned %d", recorder.Code)
+	}
+	if location := recorder.Header().Get("Location"); !strings.Contains(location, "err=") {
+		t.Errorf("expected an error redirect, got %q", location)
 	}
 }
 
 func TestLogsEndpoint(t *testing.T) {
 	logs := newLogBuffer(10)
 	_, _ = logs.Write([]byte("first line\nsecond line\n"))
-	server, err := NewServer(nil, nil, nil, nil, logs, true)
+	server, err := NewServer(nil, nil, nil, nil, logs, testSettings(nil, nil), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +213,9 @@ func TestHistoryPage(t *testing.T) {
 	}
 
 	sensor := NewSensor(NewDemoSampler(soil, false), soil)
-	server, err := NewServer(sensor, NewDemoPlug(), NewTimer(NewDemoPlug()), history, newLogBuffer(10), true)
+	plug := NewDemoPlug()
+	timer := NewTimer(plug)
+	server, err := NewServer(sensor, plug, timer, history, newLogBuffer(10), testSettings(sensor, timer), true)
 	if err != nil {
 		t.Fatal(err)
 	}

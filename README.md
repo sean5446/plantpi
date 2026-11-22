@@ -7,10 +7,12 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
 - reads a **VEML7700** lux sensor, an **AS7343** 14-channel spectral sensor, and up
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
 - controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
-- serves a small HTML page with a daily on/off window for the lights, plus manual overrides,
-- exposes `GET /status` (JSON) and `GET /healthz` for testing.
+- serves a dashboard with manual overrides, a config page for the daily light
+  window and sampling intervals, and per-metric history charts,
+- exposes `GET /status` (current state as JSON), `GET /logs` (log tail) and `GET /healthz`.
 
-State is in memory only; everything resets when the process restarts. There is no systemd unit yet.
+Live readings and manual overrides are in memory; settings and history persist in
+SQLite. There is no systemd unit yet.
 
 ## Wiring
 
@@ -84,8 +86,15 @@ Useful flags:
 -soil-names  comma-separated probe names for AIN0..AIN3 (default soil1..soil4)
 -soil-dry    comma voltages measured in dry soil, one per probe (default 0.0)
 -soil-wet    comma voltages measured in wet soil, one per probe (default 3.0)
--sample      sensor sampling interval (default 30s)
--db          SQLite history file (default plantpi.db; empty disables history)
+-dht-interval      air temperature/humidity interval (default 1m)
+-light-interval    light level interval (default 1m)
+-spectrum-interval spectrum interval (default 5m)
+-soil-interval     soil moisture interval (default 5m)
+-history-interval  history row interval (default 1m)
+-db          SQLite settings/history file (default plantpi.db; empty disables both)
+-log-file    app log file (default plantpi.log; empty disables file logging)
+-log-max-mb  rotate the log file at this size (default 1)
+-log-keep    rotated log files to keep (default 3)
 -demo        simulate all sensors and the plug (no hardware/network calls)
 -demo-faults in demo mode, show an example disconnected and stale probe (default true)
 ```
@@ -115,36 +124,42 @@ crashing the server.
 
 Open `http://zero.local:8080/`.
 
-- **Enable daily window** + **Lights on at** / **Lights off at**: sets a repeating
-  time-of-day window. `22:00` → `06:00` correctly means overnight.
+- The dashboard shows current conditions and the grow light, with **Force on /
+  Force off** and **Resume schedule** buttons. Force on/off pauses the daily
+  schedule until you resume.
+- **Config** (`/config`) holds the daily light window and every sampling interval.
+  `22:00` → `06:00` correctly means overnight. Values are saved to SQLite and
+  applied without a restart.
 - The **Light spectrum** card shows the 12 wavelength bands as colored bars, with
   raw channel values tucked under "All raw channel values".
-- **Force on / Force off**: pauses the schedule and holds that state.
-- **Resume schedule**: clears the manual override.
-- The scheduler checks every 10 seconds and only sends a WeMo command when the
-  desired state changes.
 - Every metric tile, spectrum bar, and plant tile links to **History** — a chart
-  and recent-readings table for that one value over the last 7 days.
+  and recent-readings table for that one value.
 
 ### History and logs
 
-One row is written to SQLite (`plantpi.db` in the working directory) per sampling
-cycle, with temperature °F, humidity, lux, raw light counts, spectrum channels,
-per-plant soil readings, and plug state. Rows older than 7 days are pruned on
-write. Open the file directly with `sqlite3 ~/plantpi.db`:
+SQLite holds both settings and readings in `plantpi.db` in the working directory.
+One row per history interval goes into `readings`; rows older than **1 day** are
+pruned. The current hour is averaged into an `hourly` table, which is kept for
+**1 year**. At the default one-minute interval that is about 1,440 raw rows and
+8,760 hourly rows — a few MB at most. Open it directly with `sqlite3 ~/plantpi.db`:
 
 ```sql
 SELECT datetime(ts, 'unixepoch'), temp_f, humidity, lux
 FROM readings ORDER BY ts DESC LIMIT 10;
+SELECT datetime(ts, 'unixepoch'), temp_f, samples
+FROM hourly ORDER BY ts DESC LIMIT 10;
 ```
 
-`GET /history?metric=temp` renders a chart; other keys are `humidity`, `lux`,
+`GET /history?metric=temp` renders a chart that transparently reads raw data for
+the last day and hourly averages beyond that. Other keys are `humidity`, `lux`,
 `white`, `light`, `spectrum:<channel name>` and `soil:<probe name>`.
 
-`GET /logs?lines=200` returns the last 200 log lines as plain text (up to 1000).
-The same lines still go to stderr for `journalctl`. **`GET /status` is current
-state only** — historical text belongs in `/logs`, and historical readings in
-SQLite.
+`GET /logs?lines=200` returns the last 200 log lines as plain text (up to 1000
+buffered in memory). The app writes `plantpi.log` itself and rotates it at 1 MiB,
+keeping three backups (`plantpi.log.1` … `.3`); configure with `-log-file`,
+`-log-max-mb` and `-log-keep`. There is no unbounded shell redirect. **`GET
+/status` is current state only** — historical text belongs in `/logs`, and
+historical readings in SQLite.
 
 ### JSON for remote debugging
 
@@ -161,18 +176,21 @@ multiplexed by the Go runtime):
   request. Handlers only read cached snapshots and never touch hardware.
 - One `sensor.Run` goroutine samples the DHT12, VEML7700, AS7343, and ADS1115
   **sequentially** — not one thread per sensor. That keeps the shared I²C bus
-  access serialized and respects the DHT's timing. Every sample writes a new
-  snapshot behind an `RWMutex`; readers get a copy.
+  access serialized and respects the DHT's timing. It wakes at the shortest
+  configured interval but only refreshes devices whose own interval is due.
+  Every sample writes a new snapshot behind an `RWMutex`; readers get a copy.
 - One `plug.Connect` goroutine does SSDP discovery at startup. Failed calls
   re-open the plug on demand rather than blocking startup.
 - One `timer.Run` goroutine wakes every 10 s, plus an immediate check after each
   UI action. It only sends a WeMo command when the desired state changes.
 
-Cadence: sensors every `-sample` (30 s default; demo mode uses 2 s), scheduler
-every 10 s, web pages on each request. A DHT retry burst can stretch one sensor
-cycle beyond the nominal interval. I²C devices are initialized once at startup,
-so a missing device needs a restart to be picked up later. All state is in
-memory and resets on restart.
+Cadence defaults: air sensor 1 min, light level 1 min, spectrum 5 min, soil
+5 min, history row 1 min; scheduler every 10 s; web pages on each request. Demo
+mode uses 2 s for everything. All intervals are editable on `/config`. A DHT
+retry burst can stretch one sensor cycle beyond the nominal interval. I²C
+devices are initialized once at startup, so a missing device needs a restart to
+be picked up later. Live readings and manual overrides reset on restart;
+settings and history do not.
 
 `GET /status` returns everything the dashboard shows, so another computer on the
 LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:

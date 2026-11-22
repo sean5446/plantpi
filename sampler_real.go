@@ -83,39 +83,48 @@ func (r *realSampler) Close() error {
 	return r.bus.Close()
 }
 
-func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time) {
-	if r.dhtDev == nil {
-		markErr(&snap.DHTOK, &snap.DHTError, r.dhtErr)
-	} else if humidity, temperature, err := r.dhtDev.ReadRetry(5); err != nil {
-		markErr(&snap.DHTOK, &snap.DHTError, err.Error())
-		log.Printf("sensor: DHT read: %v", err)
-	} else {
-		snap.TemperatureF = toF(temperature)
-		snap.HumidityPct = humidity
-		markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
+func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKind) {
+	if kinds&sampleDHT != 0 {
+		if r.dhtDev == nil {
+			markErr(&snap.DHTOK, &snap.DHTError, r.dhtErr)
+		} else if humidity, temperature, err := r.dhtDev.ReadRetry(5); err != nil {
+			markErr(&snap.DHTOK, &snap.DHTError, err.Error())
+			log.Printf("sensor: DHT read: %v", err)
+		} else {
+			snap.TemperatureF = toF(temperature)
+			snap.HumidityPct = humidity
+			markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
+		}
 	}
 
-	if r.veml == nil {
-		markErr(&snap.VEMLOK, &snap.VEMLError, r.vemlErr)
-	} else if lux, white, err := r.veml.read(); err != nil {
-		markErr(&snap.VEMLOK, &snap.VEMLError, err.Error())
-		log.Printf("sensor: VEML7700 read: %v", err)
-	} else {
-		snap.Lux = lux
-		snap.WhiteCount = white
-		markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, now)
+	if kinds&sampleLight != 0 {
+		if r.veml == nil {
+			markErr(&snap.VEMLOK, &snap.VEMLError, r.vemlErr)
+		} else if lux, white, err := r.veml.read(); err != nil {
+			markErr(&snap.VEMLOK, &snap.VEMLError, err.Error())
+			log.Printf("sensor: VEML7700 read: %v", err)
+		} else {
+			snap.Lux = lux
+			snap.WhiteCount = white
+			markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, now)
+		}
 	}
 
-	if r.spectral == nil {
-		markErr(&snap.ASOK, &snap.ASError, r.asErr)
-	} else if channels, err := r.spectral.read(); err != nil {
-		markErr(&snap.ASOK, &snap.ASError, err.Error())
-		log.Printf("sensor: AS7343 read: %v", err)
-	} else {
-		snap.Channels = append([]uint16(nil), channels...)
-		markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, now)
+	if kinds&sampleSpectrum != 0 {
+		if r.spectral == nil {
+			markErr(&snap.ASOK, &snap.ASError, r.asErr)
+		} else if channels, err := r.spectral.read(); err != nil {
+			markErr(&snap.ASOK, &snap.ASError, err.Error())
+			log.Printf("sensor: AS7343 read: %v", err)
+		} else {
+			snap.Channels = append([]uint16(nil), channels...)
+			markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, now)
+		}
 	}
 
+	if kinds&sampleSoil == 0 {
+		return
+	}
 	for i, probe := range r.soil {
 		if i >= len(snap.Soil) {
 			break

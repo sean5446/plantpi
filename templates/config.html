@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Config · Plant station</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 700px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
+    h2 { margin-top: 0; }
+    .muted { opacity: .7; font-size: .9rem; }
+    .small { font-size: .78rem; }
+    .card { border: 1px solid #8886; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
+    label { display: block; margin: .6rem 0; }
+    input[type=time], input[type=number] { font-size: 1rem; padding: .3rem; }
+    input[type=number] { width: 7rem; }
+    button { font-size: .95rem; padding: .45rem .8rem; margin: .6rem 0; cursor: pointer; }
+    .error { color: #c62828; }
+    .message { color: #2e7d32; }
+    code { font-size: .9em; }
+  </style>
+</head>
+<body>
+  <h1>Plant station config</h1>
+  <div class="muted">{{.Now}} &middot; <a href="/">Dashboard</a> &middot; <a href="/history">History</a> &middot; <a href="/logs">Logs</a></div>
+
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Message}}<p class="message">{{.Message}}</p>{{end}}
+
+  <form method="post" action="/config">
+    <div class="card">
+      <h2>Grow light schedule</h2>
+      <label><input type="checkbox" name="enabled" {{if .Settings.Enabled}}checked{{end}}> Enable daily light cycle</label>
+      <label>Lights on at <input type="time" name="on" value="{{.Settings.On}}" step="60" required></label>
+      <label>Lights off at <input type="time" name="off" value="{{.Settings.Off}}" step="60" required></label>
+      <p class="muted small">An overnight window such as 22:00 → 06:00 works as expected. Manual overrides on the dashboard pause the schedule until you press Resume.</p>
+    </div>
+
+    <div class="card">
+      <h2>Sampling intervals</h2>
+      <p class="muted small">Seconds between readings. Less frequent means less SD-card and CPU work on the Pi. Minimum 2 seconds.</p>
+      <label>Air temperature &amp; humidity <input type="number" name="dht_s" min="2" max="86400" value="{{.Settings.DHT}}" required> s</label>
+      <label>Light level <input type="number" name="light_s" min="2" max="86400" value="{{.Settings.Light}}" required> s</label>
+      <label>Light spectrum <input type="number" name="spectrum_s" min="2" max="86400" value="{{.Settings.Spectrum}}" required> s</label>
+      <label>Soil moisture <input type="number" name="soil_s" min="2" max="86400" value="{{.Settings.Soil}}" required> s</label>
+      <label>History row <input type="number" name="history_s" min="2" max="86400" value="{{.Settings.History}}" required> s</label>
+    </div>
+
+    <button type="submit">Save settings</button>
+  </form>
+
+  <p class="muted small">Saved in SQLite and applied immediately. Startup defaults come from CLI flags; log-file rotation stays a startup flag.</p>
+</body>
+</html>

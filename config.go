@@ -14,21 +14,25 @@ import (
 // (for example a status ring) only means adding fields here and wiring them in
 // main.go.
 type Config struct {
-	Addr       string
-	Plug       string
-	PlugHost   string
-	Pin        string
-	DHTType    string
-	I2CBus     string
-	ADCAddr    uint8
-	Sample     time.Duration
-	DB         string
-	LogFile    string
-	LogMaxMB   int
-	LogKeep    int
-	Soil       []SoilConfig
-	Demo       bool
-	DemoFaults bool
+	Addr             string
+	Plug             string
+	PlugHost         string
+	Pin              string
+	DHTType          string
+	I2CBus           string
+	ADCAddr          uint8
+	DB               string
+	DHTInterval      time.Duration
+	LightInterval    time.Duration
+	SpectrumInterval time.Duration
+	SoilInterval     time.Duration
+	HistoryInterval  time.Duration
+	LogFile          string
+	LogMaxMB         int
+	LogKeep          int
+	Soil             []SoilConfig
+	Demo             bool
+	DemoFaults       bool
 }
 
 // LoadConfig parses and validates flags. Help is returned as flag.ErrHelp so
@@ -44,7 +48,11 @@ func LoadConfig(args []string) (Config, error) {
 	dhtType := fs.String("dht", "dht12", "DHT sensor type: dht12 (default) or dht11")
 	i2cBus := fs.String("i2c", "", "I2C bus for the light/ADC sensors (empty = first available)")
 	adcAddrText := fs.String("adc-addr", "0x48", "I2C address of the ADS1115 for the soil probes")
-	sample := fs.Duration("sample", 30*time.Second, "sensor sampling interval")
+	dhtEvery := fs.Duration("dht-interval", time.Minute, "air temperature/humidity sampling interval")
+	lightEvery := fs.Duration("light-interval", time.Minute, "light level sampling interval")
+	spectrumEvery := fs.Duration("spectrum-interval", 5*time.Minute, "spectrum sampling interval")
+	soilEvery := fs.Duration("soil-interval", 5*time.Minute, "soil moisture sampling interval")
+	historyEvery := fs.Duration("history-interval", time.Minute, "history row interval")
 	db := fs.String("db", "plantpi.db", "SQLite history file (empty disables logging)")
 	logFile := fs.String("log-file", "plantpi.log", "log file (empty disables file logging)")
 	logMaxMB := fs.Int("log-max-mb", 1, "rotate the log file after this many MiB")
@@ -79,24 +87,36 @@ func LoadConfig(args []string) (Config, error) {
 	}
 
 	cfg := Config{
-		Addr:       *addr,
-		Plug:       *plug,
-		PlugHost:   *plugHost,
-		Pin:        *pin,
-		DHTType:    kind,
-		I2CBus:     *i2cBus,
-		ADCAddr:    uint8(adcAddr),
-		Sample:     *sample,
-		DB:         *db,
-		LogFile:    *logFile,
-		LogMaxMB:   *logMaxMB,
-		LogKeep:    *logKeep,
-		Soil:       soil,
-		Demo:       *demo,
-		DemoFaults: *demoFaults,
+		Addr:             *addr,
+		Plug:             *plug,
+		PlugHost:         *plugHost,
+		Pin:              *pin,
+		DHTType:          kind,
+		I2CBus:           *i2cBus,
+		ADCAddr:          uint8(adcAddr),
+		DHTInterval:      *dhtEvery,
+		LightInterval:    *lightEvery,
+		SpectrumInterval: *spectrumEvery,
+		SoilInterval:     *soilEvery,
+		HistoryInterval:  *historyEvery,
+		DB:               *db,
+		LogFile:          *logFile,
+		LogMaxMB:         *logMaxMB,
+		LogKeep:          *logKeep,
+		Soil:             soil,
+		Demo:             *demo,
+		DemoFaults:       *demoFaults,
 	}
-	if cfg.Demo && cfg.Sample > 2*time.Second {
-		cfg.Sample = 2 * time.Second // keep the preview lively
+	if cfg.Demo {
+		// Keep the preview lively; real hardware uses the calmer defaults.
+		for _, iv := range []*time.Duration{
+			&cfg.DHTInterval, &cfg.LightInterval, &cfg.SpectrumInterval,
+			&cfg.SoilInterval, &cfg.HistoryInterval,
+		} {
+			if *iv > 2*time.Second {
+				*iv = 2 * time.Second
+			}
+		}
 	}
 	return cfg, nil
 }

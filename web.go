@@ -6,7 +6,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -18,17 +17,18 @@ import (
 var templateFS embed.FS
 
 type Server struct {
-	sensor  SensorReader
-	plug    Actuator
-	timer   *Timer
-	history *store
-	logs    *logBuffer
-	demo    bool
-	host    string
-	tmpl    *template.Template
+	sensor   SensorReader
+	plug     Actuator
+	timer    *Timer
+	history  *store
+	logs     *logBuffer
+	settings *settingsManager
+	demo     bool
+	host     string
+	tmpl     *template.Template
 }
 
-func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store, logs *logBuffer, demo bool) (*Server, error) {
+func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store, logs *logBuffer, settings *settingsManager, demo bool) (*Server, error) {
 	tmpl, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -36,14 +36,15 @@ func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store,
 	host, _ := os.Hostname()
 	return &Server{
 		sensor: sensor, plug: plug, timer: timer, history: history, logs: logs,
-		demo: demo, host: host, tmpl: tmpl,
+		settings: settings, demo: demo, host: host, tmpl: tmpl,
 	}, nil
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", s.index)
-	mux.HandleFunc("POST /timer", s.saveTimer)
+	mux.HandleFunc("GET /config", s.configPage)
+	mux.HandleFunc("POST /config", s.saveConfig)
 	mux.HandleFunc("POST /light", s.light)
 	mux.HandleFunc("GET /status", s.status)
 	mux.HandleFunc("GET /history", s.historyPage)
@@ -95,9 +96,6 @@ type pageView struct {
 	Warnings    []string
 	Sensor      SensorSnapshot
 	Plug        PlugSnapshot
-	Enabled     bool
-	OnTime      string
-	OffTime     string
 	Mode        string
 	Desired     string
 	Next        string
@@ -195,9 +193,6 @@ func (s *Server) view(r *http.Request) pageView {
 		Demo:      s.demo,
 		Sensor:    sensorSnap,
 		Plug:      plugSnap,
-		Enabled:   timerSnap.Enabled,
-		OnTime:    timerSnap.On,
-		OffTime:   timerSnap.Off,
 		LastEvent: timerSnap.LastEvent,
 	}
 
@@ -244,19 +239,6 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	if err := s.tmpl.ExecuteTemplate(w, "index.html", s.view(r)); err != nil {
 		log.Printf("rendering index: %v", err)
 	}
-}
-
-func (s *Server) saveTimer(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/?err=invalid+form", http.StatusSeeOther)
-		return
-	}
-	enabled := r.Form.Get("enabled") == "on"
-	if err := s.timer.SetWindow(enabled, r.Form.Get("on"), r.Form.Get("off")); err != nil {
-		http.Redirect(w, r, "/?err="+url.QueryEscape(err.Error()), http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/?saved=1", http.StatusSeeOther)
 }
 
 func (s *Server) light(w http.ResponseWriter, r *http.Request) {

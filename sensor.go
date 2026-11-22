@@ -25,10 +25,44 @@ func statusFor(ok bool, lastGood *time.Time) string {
 	return statusDisconnected
 }
 
+// sampleKind selects which devices a cycle should refresh. Each sensor has its
+// own interval in Settings, so the loop only wakes the devices that are due.
+type sampleKind uint8
+
+const (
+	sampleDHT sampleKind = 1 << iota
+	sampleLight
+	sampleSpectrum
+	sampleSoil
+	sampleAll = sampleDHT | sampleLight | sampleSpectrum | sampleSoil
+)
+
+// Intervals are the per-device polling periods. The DHT needs at least 2s
+// between reads; the others can safely be much slower.
+type Intervals struct {
+	DHT      time.Duration
+	Light    time.Duration
+	Spectrum time.Duration
+	Soil     time.Duration
+}
+
+func (iv Intervals) min() time.Duration {
+	smallest := iv.DHT
+	for _, d := range []time.Duration{iv.Light, iv.Spectrum, iv.Soil} {
+		if d < smallest {
+			smallest = d
+		}
+	}
+	if smallest < time.Second {
+		smallest = time.Second
+	}
+	return smallest
+}
+
 // source produces readings. The Sensor owns the lock and the status rules;
 // sources only write values and OK/error flags into the snapshot.
 type source interface {
-	Sample(snap *SensorSnapshot, now time.Time)
+	Sample(snap *SensorSnapshot, now time.Time, kinds sampleKind)
 	Close() error
 }
 
@@ -159,15 +193,44 @@ func finalizeSensorSnapshot(snap *SensorSnapshot) {
 type Sensor struct {
 	source source
 
-	mu   sync.RWMutex
-	snap SensorSnapshot
+	mu      sync.RWMutex
+	snap    SensorSnapshot
+	iv      Intervals
+	changed chan struct{}
 }
 
 func NewSensor(src source, soil []SoilConfig) *Sensor {
 	return &Sensor{
-		source: src,
-		snap:   initialSensorSnapshot(soil),
+		source:  src,
+		snap:    initialSensorSnapshot(soil),
+		changed: make(chan struct{}, 1),
 	}
+}
+
+// SetIntervals can be called at runtime by the config page. The sampling loop
+// resets its ticker when changed fires.
+func (s *Sensor) SetIntervals(iv Intervals) {
+	if iv.DHT < 2*time.Second {
+		iv.DHT = 2 * time.Second
+	}
+	for _, d := range []*time.Duration{&iv.Light, &iv.Spectrum, &iv.Soil} {
+		if *d < time.Second {
+			*d = time.Second
+		}
+	}
+	s.mu.Lock()
+	s.iv = iv
+	s.mu.Unlock()
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Sensor) Intervals() Intervals {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.iv
 }
 
 func (s *Sensor) update(fn func(*SensorSnapshot)) {
@@ -176,12 +239,19 @@ func (s *Sensor) update(fn func(*SensorSnapshot)) {
 	fn(&s.snap)
 }
 
-// SampleNow runs one cycle immediately. Run uses it, and tests can use it to
-// exercise a source without starting a goroutine.
-func (s *Sensor) SampleNow() {
+// SampleNow refreshes the requested devices immediately. With no argument it
+// refreshes everything, which is what tests and startup use.
+func (s *Sensor) SampleNow(kinds ...sampleKind) {
+	selected := sampleAll
+	if len(kinds) > 0 {
+		selected = 0
+		for _, kind := range kinds {
+			selected |= kind
+		}
+	}
 	now := time.Now()
 	s.update(func(sn *SensorSnapshot) {
-		s.source.Sample(sn, now)
+		s.source.Sample(sn, now, selected)
 		finalizeSensorSnapshot(sn)
 		if sn.OK {
 			sn.UpdatedAt = &now
@@ -189,20 +259,47 @@ func (s *Sensor) SampleNow() {
 	})
 }
 
-func (s *Sensor) Run(ctx context.Context, interval time.Duration) {
-	if interval < 2*time.Second {
-		interval = 2 * time.Second // DHT sensors need at least ~2 s between reads
-	}
-	ticker := time.NewTicker(interval)
+// Run wakes at the shortest configured interval and refreshes only devices
+// whose own interval has elapsed. Devices stay sequentially sampled, so the
+// shared I²C bus and DHT timing are never contended.
+func (s *Sensor) Run(ctx context.Context, iv Intervals) {
+	s.SetIntervals(iv)
+	s.SampleNow(sampleAll)
+	iv = s.Intervals()
+	base := iv.min()
+	ticker := time.NewTicker(base)
 	defer ticker.Stop()
 
-	s.SampleNow()
+	now := time.Now()
+	last := map[sampleKind]time.Time{
+		sampleDHT: now, sampleLight: now, sampleSpectrum: now, sampleSoil: now,
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.changed:
+			iv = s.Intervals()
+			base = iv.min()
+			ticker.Reset(base)
 		case <-ticker.C:
-			s.SampleNow()
+			now := time.Now()
+			var due sampleKind
+			for _, item := range []struct {
+				kind  sampleKind
+				every time.Duration
+			}{
+				{sampleDHT, iv.DHT}, {sampleLight, iv.Light},
+				{sampleSpectrum, iv.Spectrum}, {sampleSoil, iv.Soil},
+			} {
+				if now.Sub(last[item.kind]) >= item.every {
+					due |= item.kind
+					last[item.kind] = now
+				}
+			}
+			if due != 0 {
+				s.SampleNow(due)
+			}
 		}
 	}
 }

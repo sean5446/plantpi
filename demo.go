@@ -49,39 +49,48 @@ func (d *demoSampler) Close() error { return nil }
 
 // Sample writes demo values straight into the snapshot, just like the hardware
 // sampler. The Sensor holds the lock and derives all statuses afterwards.
-func (d *demoSampler) Sample(snap *SensorSnapshot, now time.Time) {
+func (d *demoSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKind) {
 	hour := float64(now.Hour()) + float64(now.Minute())/60
 	daylight := math.Max(0, math.Sin((hour-6)/12*math.Pi))
 	wave := func(offset float64) float64 {
 		return math.Sin(float64(now.Unix())/17 + offset)
 	}
 
-	snap.TemperatureF = toF(22.0 + 2.5*wave(0))
-	snap.HumidityPct = 55 + 8*wave(1.7)
-	markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
-
-	snap.Lux = 150 + daylight*12500 + 200*wave(2.3)
-	if snap.Lux < 0 {
-		snap.Lux = 0
+	if kinds&sampleDHT != 0 {
+		snap.TemperatureF = toF(22.0 + 2.5*wave(0))
+		snap.HumidityPct = 55 + 8*wave(1.7)
+		markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
 	}
-	snap.WhiteCount = uint16(snap.Lux / 2)
-	markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, now)
 
-	channels := make([]uint16, len(as7343ChannelNames))
-	for i := range channels {
-		shape, ok := demoSpectrumShape[as7343ChannelNames[i]]
-		if !ok {
-			shape = 0.25 // aggregate channels have no single wavelength
+	if kinds&sampleLight != 0 {
+		snap.Lux = 150 + daylight*12500 + 200*wave(2.3)
+		if snap.Lux < 0 {
+			snap.Lux = 0
 		}
-		value := shape * (250 + daylight*2600 + 50*wave(float64(i)))
-		if value < 0 {
-			value = 0
-		}
-		channels[i] = uint16(value)
+		snap.WhiteCount = uint16(snap.Lux / 2)
+		markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, now)
 	}
-	snap.Channels = channels
-	markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, now)
 
+	if kinds&sampleSpectrum != 0 {
+		channels := make([]uint16, len(as7343ChannelNames))
+		for i := range channels {
+			shape, ok := demoSpectrumShape[as7343ChannelNames[i]]
+			if !ok {
+				shape = 0.25 // aggregate channels have no single wavelength
+			}
+			value := shape * (250 + daylight*2600 + 50*wave(float64(i)))
+			if value < 0 {
+				value = 0
+			}
+			channels[i] = uint16(value)
+		}
+		snap.Channels = channels
+		markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, now)
+	}
+
+	if kinds&sampleSoil == 0 {
+		return
+	}
 	for i, config := range d.soil {
 		if i >= len(snap.Soil) {
 			break
