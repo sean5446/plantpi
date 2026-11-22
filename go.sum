@@ -1,0 +1,12 @@
+github.com/MichaelS11/go-dht v0.1.1 h1:v49o+q9BBCPN6L8cdL9VoKuCwZcUMQFsLB3GqPIjeSk=
+github.com/MichaelS11/go-dht v0.1.1/go.mod h1:NTx2rUi8kfs8Qk9Fotoyf/3lQnKBdc2mhyZqO4AhVLI=
+github.com/duncanite/go-wemo v0.2.0 h1:aevIqSUdwl9WXKmlW4gdhYIDhjjbN7upMPb3WKfDSV8=
+github.com/duncanite/go-wemo v0.2.0/go.mod h1:I0uxgSIObNDmVLEwMTkC8L0am1Eph6+2qDy9s9NJsnI=
+github.com/jonboulle/clockwork v0.5.0 h1:Hyh9A8u51kptdkR+cqRpT1EebBwTn1oK9YfGYbdFz6I=
+github.com/jonboulle/clockwork v0.5.0/go.mod h1:3mZlmanh0g2NDKO5TWZVJAfofYk64M7XN3SzBPjZF60=
+github.com/mycophonic/primordium v0.15.1 h1:Nh4IGRzbLr8rXxOaImX40P9HouHW0cbgrYatf0ps7rI=
+github.com/mycophonic/primordium v0.15.1/go.mod h1:o/fQjAj8b4OCW+UZfZBDuC3WBYRnOyx2bWv62qV3Rko=
+periph.io/x/conn/v3 v3.7.3 h1:+8UblkC4omTB1M+jZTvTj3qoxQOTJy0ZRQm8DLUuVzc=
+periph.io/x/conn/v3 v3.7.3/go.mod h1:tyV9YaYquOJ2Q2yAL0B5zk9ZvHGsbW56M6y92wjyPDQ=
+periph.io/x/host/v3 v3.8.5 h1:g4g5xE1XZtDiGl1UAJaUur1aT7uNiFLMkyMEiZ7IHII=
+periph.io/x/host/v3 v3.8.5/go.mod h1:hPq8dISZIc+UNfWoRj+bPH3XEBQqJPdFdx218W92mdc=

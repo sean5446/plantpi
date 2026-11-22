@@ -1,0 +1,135 @@
+# plantpi (Go demo)
+
+A single Go binary for a Raspberry Pi Zero W that:
+
+- reads a **DHT11** (temperature + humidity) on **physical pin 7 / BCM GPIO4**,
+- reads a **VEML7700** lux sensor, an **AS7343** 14-channel spectral sensor, and up
+  to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
+- controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
+- serves a small HTML page with a daily on/off window for the lights, plus manual overrides,
+- exposes `GET /status` (JSON) and `GET /healthz` for testing.
+
+State is in memory only; everything resets when the process restarts. There is no systemd unit yet.
+
+## Wiring
+
+| Device | Pi Zero W pin | Notes |
+| --- | --- | --- |
+| DHT11 VCC | 1 (3V3) | Do **not** use 5 V on the GPIO. |
+| DHT11 GND | 6 (GND) | |
+| DHT11 DATA | 7 (GPIO4) | Needs a 4.7 kΩ pull-up to 3V3 unless your breakout has one. |
+| VEML7700 / AS7343 SDA | 2 (GPIO2) | STEMMA QT / Qwiic cable. |
+| VEML7700 / AS7343 SCL | 3 (GPIO5) | STEMMA QT / Qwiic cable. |
+| VEML7700 / AS7343 / ADS1115 VCC | 1 (3V3) | |
+| VEML7700 / AS7343 / ADS1115 GND | 6 or 9 (GND) | |
+| ADS1115 AIN0–AIN3 | soil sensor analog outputs | The Pi has **no analog input**, so an ADC is required. Up to 4 probes. |
+| Soil sensor VCC | 1 (3V3) | Its onboard regulator accepts 3.3–5.5 V; output is 0–3 V. |
+| Soil sensor GND | 6 or 9 (GND) | |
+
+The I²C devices can share the bus (STEMMA QT cables where available). Their
+addresses: VEML7700 = `0x10`, AS7343 = `0x39`, ADS1115 = `0x48` by default
+(change with `-adc-addr` if its address pin is wired differently).
+
+Each probe is calibrated separately with measured dry/wet voltages:
+`pct = (voltage - dry) / (wet - dry) * 100`, clamped to 0–100 %. The formula also
+works if your probe reads *lower* when wet — just put the smaller voltage in `wet`.
+Raw ADC counts and voltage are reported in `/status` alongside the percentage.
+
+Each sensor (including the plug) has an explicit status: **ok**, **warning** (last
+read failed but a previous good reading exists), or **disconnected** (never read
+successfully). Warnings and disconnects appear as colored badges and in a banner at
+the top of the dashboard.
+
+Enable I²C on the Pi before running:
+
+```sh
+sudo raspi-config nonint do_i2c 0
+sudo reboot
+```
+
+Confirm with `i2cdetect -y 1` (from `i2c-tools`) that `10`, `39`, and `48` show up.
+If the Go process reports permission errors on `/dev/gpiochip0` or `/dev/i2c-1`,
+add its user to the `gpio` and `i2c` groups (then log out/in), or run it with `sudo`.
+
+## Build and deploy
+
+The Pi Zero W is ARMv6, so cross-compile from this machine with CGO disabled:
+
+```sh
+make build
+# equivalent:
+# CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/plantpi .
+```
+
+Copy it over and run it by hand:
+
+```sh
+make deploy
+ssh pi@zero.local
+./plantpi -addr :8080
+```
+
+Useful flags:
+
+```text
+-addr      listen address (default :8080)
+-plug      WeMo friendly name (default "WeMo Switch")
+-plug-host use this host/IP instead of SSDP discovery
+-pin       DHT11 data pin name (default GPIO4)
+-i2c       I2C bus name/number (default: first available, usually /dev/i2c-1)
+-adc-addr  ADS1115 I2C address for the soil probes (default 0x48)
+-soil-names  comma-separated probe names for AIN0..AIN3 (default soil1..soil4)
+-soil-dry    comma voltages measured in dry soil, one per probe (default 0.0)
+-soil-wet    comma voltages measured in wet soil, one per probe (default 3.0)
+-sample      sensor sampling interval (default 30s)
+-demo        simulate all sensors and the plug (no hardware/network calls)
+-demo-faults in demo mode, show an example disconnected and stale probe (default true)
+```
+
+For example, with two calibrated probes:
+
+```sh
+./plantpi -soil-names "Plant A,Plant B" -soil-dry "0.60,0.55" -soil-wet "2.80,2.90"
+```
+
+### Preview the dashboard locally
+
+To see the UI with realistic, changing data — but no hardware and no real WeMo
+calls — run:
+
+```sh
+go run . -demo -addr 127.0.0.1:8080
+```
+
+Then open <http://127.0.0.1:8080/>. Demo mode includes two intentionally broken
+probes so you can see the warning/disconnected states; pass `-demo-faults=false`
+to show all probes healthy. Without `-demo`, running `go run .` here still works,
+but missing GPIO/I²C/WeMo devices are reported in the UI and JSON instead of
+crashing the server.
+
+## Using the UI
+
+Open `http://zero.local:8080/`.
+
+- **Enable daily window** + **Lights on at** / **Lights off at**: sets a repeating
+  time-of-day window. `22:00` → `06:00` correctly means overnight.
+- The **Light spectrum** card shows the 12 wavelength bands as colored bars, with
+  raw channel values tucked under "All raw channel values".
+- **Force on / Force off**: pauses the schedule and holds that state.
+- **Resume schedule**: clears the manual override.
+- The scheduler checks every 10 seconds and only sends a WeMo command when the
+  desired state changes.
+
+`GET /status` returns a JSON snapshot of all sensor readings (including
+`soil_sensors: [...]`), plug state, and schedule state. The flat `soil_moisture_*`
+fields remain as an alias for probe 0. The service binds to all interfaces and has
+no authentication, so keep it on a trusted LAN.
+
+## Notes
+
+- The Pi Zero W has no battery-backed clock. Make sure NTP/network time is correct
+  after a reboot before relying on the schedule.
+- The DHT11 reads whole degrees and whole percent, with a 1–2 s minimum between
+  reads. The sampler retries failed reads and caches the last good value.
+- WeMo discovery uses SSDP and can take a few seconds. If your plug changes
+  addresses or discovery is unreliable across VLANs, use `-plug-host <ip>`.
