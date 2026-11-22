@@ -58,15 +58,16 @@ The Pi Zero W is ARMv6, so cross-compile from this machine with CGO disabled:
 
 ```sh
 make build
-# equivalent:
-# CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags="-s -w" -o dist/plantpi .
+# equivalent for the Pi Zero 2 W (64-bit OS):
+# CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/plantpi .
+# For a 32-bit Pi Zero W: make deploy GOARCH=arm GOARM=6
 ```
 
 Copy it over and run it by hand:
 
 ```sh
-make deploy
-ssh pi@zero.local
+make deploy                 # scp to queso@zero.local:~/plantpi
+ssh queso@zero.local
 ./plantpi -addr :8080
 ```
 
@@ -84,6 +85,7 @@ Useful flags:
 -soil-dry    comma voltages measured in dry soil, one per probe (default 0.0)
 -soil-wet    comma voltages measured in wet soil, one per probe (default 3.0)
 -sample      sensor sampling interval (default 30s)
+-db          SQLite history file (default plantpi.db; empty disables history)
 -demo        simulate all sensors and the plug (no hardware/network calls)
 -demo-faults in demo mode, show an example disconnected and stale probe (default true)
 ```
@@ -100,7 +102,7 @@ To see the UI with realistic, changing data — but no hardware and no real WeMo
 calls — run:
 
 ```sh
-go run . -demo -addr 127.0.0.1:8080
+go run . -demo -addr 127.0.0.1:8080 -db ""
 ```
 
 Then open <http://127.0.0.1:8080/>. Demo mode includes two intentionally broken
@@ -121,6 +123,28 @@ Open `http://zero.local:8080/`.
 - **Resume schedule**: clears the manual override.
 - The scheduler checks every 10 seconds and only sends a WeMo command when the
   desired state changes.
+- Every metric tile, spectrum bar, and plant tile links to **History** — a chart
+  and recent-readings table for that one value over the last 7 days.
+
+### History and logs
+
+One row is written to SQLite (`plantpi.db` in the working directory) per sampling
+cycle, with temperature °F, humidity, lux, raw light counts, spectrum channels,
+per-plant soil readings, and plug state. Rows older than 7 days are pruned on
+write. Open the file directly with `sqlite3 ~/plantpi.db`:
+
+```sql
+SELECT datetime(ts, 'unixepoch'), temp_f, humidity, lux
+FROM readings ORDER BY ts DESC LIMIT 10;
+```
+
+`GET /history?metric=temp` renders a chart; other keys are `humidity`, `lux`,
+`white`, `light`, `spectrum:<channel name>` and `soil:<probe name>`.
+
+`GET /logs?lines=200` returns the last 200 log lines as plain text (up to 1000).
+The same lines still go to stderr for `journalctl`. **`GET /status` is current
+state only** — historical text belongs in `/logs`, and historical readings in
+SQLite.
 
 ### JSON for remote debugging
 

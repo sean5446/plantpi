@@ -22,6 +22,7 @@ type Config struct {
 	I2CBus     string
 	ADCAddr    uint8
 	Sample     time.Duration
+	DB         string
 	Soil       []SoilConfig
 	Demo       bool
 	DemoFaults bool
@@ -41,6 +42,7 @@ func LoadConfig(args []string) (Config, error) {
 	i2cBus := fs.String("i2c", "", "I2C bus for the light/ADC sensors (empty = first available)")
 	adcAddrText := fs.String("adc-addr", "0x48", "I2C address of the ADS1115 for the soil probes")
 	sample := fs.Duration("sample", 30*time.Second, "sensor sampling interval")
+	db := fs.String("db", "plantpi.db", "SQLite history file (empty disables logging)")
 	soilNames := fs.String("soil-names", "soil1,soil2,soil3,soil4", "comma-separated probe names (AIN0..AIN3)")
 	soilDry := fs.String("soil-dry", "", "comma-separated dry voltages, one per probe")
 	soilWet := fs.String("soil-wet", "", "comma-separated wet voltages, one per probe")
@@ -76,6 +78,7 @@ func LoadConfig(args []string) (Config, error) {
 		I2CBus:     *i2cBus,
 		ADCAddr:    uint8(adcAddr),
 		Sample:     *sample,
+		DB:         *db,
 		Soil:       soil,
 		Demo:       *demo,
 		DemoFaults: *demoFaults,

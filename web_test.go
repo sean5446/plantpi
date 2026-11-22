@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ func newTestServer(t *testing.T) *Server {
 	plug := NewDemoPlug()
 	sensor := NewSensor(NewDemoSampler(soil, true), soil)
 	sensor.SampleNow()
-	server, err := NewServer(sensor, plug, NewTimer(plug), true)
+	server, err := NewServer(sensor, plug, NewTimer(plug), nil, newLogBuffer(10), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,5 +100,64 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	}
 	if strings.Contains(body, "Powered through") {
 		t.Error("dashboard still shows the underlying plug device")
+	}
+	for _, want := range []string{"/history?metric=temp", "/history?metric=soil:Plant%20A", "/logs"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("dashboard missing link %q", want)
+		}
+	}
+}
+
+func TestLogsEndpoint(t *testing.T) {
+	logs := newLogBuffer(10)
+	_, _ = logs.Write([]byte("first line\nsecond line\n"))
+	server, err := NewServer(nil, nil, nil, nil, logs, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/logs?lines=1", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("/logs returned %d", recorder.Code)
+	}
+	if body := recorder.Body.String(); !strings.Contains(body, "second line") || strings.Contains(body, "first line") {
+		t.Errorf("unexpected log tail: %q", body)
+	}
+	if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("content type = %q", recorder.Header().Get("Content-Type"))
+	}
+}
+
+func TestHistoryPage(t *testing.T) {
+	soil, err := parseSoilConfig("Plant A", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := openStore(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+	snap := initialSensorSnapshot(soil)
+	snap.TemperatureF = 71.8
+	if err := history.Save(snap, PlugSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+
+	sensor := NewSensor(NewDemoSampler(soil, false), soil)
+	server, err := NewServer(sensor, NewDemoPlug(), NewTimer(NewDemoPlug()), history, newLogBuffer(10), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/history?metric=temp", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("/history returned %d", recorder.Code)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{"Temperature history", "<svg", "Recent readings", "71.8"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("history page missing %q", want)
+		}
 	}
 }

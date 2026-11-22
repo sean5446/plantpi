@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -13,6 +14,9 @@ import (
 )
 
 func main() {
+	logs := newLogBuffer(1000)
+	log.SetOutput(io.MultiWriter(os.Stderr, logs))
+
 	cfg, err := LoadConfig(os.Args[1:])
 	if errors.Is(err, flag.ErrHelp) {
 		return
@@ -45,7 +49,27 @@ func main() {
 	timer := NewTimer(plugCtl)
 	go timer.Run(ctx)
 
-	web, err := NewServer(reader, plugCtl, timer, cfg.Demo)
+	history, err := openStore(cfg.DB)
+	if err != nil {
+		log.Fatalf("history: %v", err)
+	}
+	defer history.Close()
+	go func() {
+		ticker := time.NewTicker(cfg.Sample)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := history.Save(reader.Snapshot(), plugCtl.Snapshot()); err != nil {
+					log.Printf("history: %v", err)
+				}
+			}
+		}
+	}()
+
+	web, err := NewServer(reader, plugCtl, timer, history, logs, cfg.Demo)
 	if err != nil {
 		log.Fatalf("web: %v", err)
 	}

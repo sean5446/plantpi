@@ -10,28 +10,34 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
-//go:embed templates/index.html
+//go:embed templates/*.html
 var templateFS embed.FS
 
 type Server struct {
-	sensor SensorReader
-	plug   Actuator
-	timer  *Timer
-	demo   bool
-	host   string
-	tmpl   *template.Template
+	sensor  SensorReader
+	plug    Actuator
+	timer   *Timer
+	history *store
+	logs    *logBuffer
+	demo    bool
+	host    string
+	tmpl    *template.Template
 }
 
-func NewServer(sensor SensorReader, plug Actuator, timer *Timer, demo bool) (*Server, error) {
-	tmpl, err := template.ParseFS(templateFS, "templates/index.html")
+func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store, logs *logBuffer, demo bool) (*Server, error) {
+	tmpl, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
 	host, _ := os.Hostname()
-	return &Server{sensor: sensor, plug: plug, timer: timer, demo: demo, host: host, tmpl: tmpl}, nil
+	return &Server{
+		sensor: sensor, plug: plug, timer: timer, history: history, logs: logs,
+		demo: demo, host: host, tmpl: tmpl,
+	}, nil
 }
 
 func (s *Server) Handler() http.Handler {
@@ -40,6 +46,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /timer", s.saveTimer)
 	mux.HandleFunc("POST /light", s.light)
 	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /history", s.historyPage)
+	mux.HandleFunc("GET /logs", s.logsPage)
 	mux.HandleFunc("GET /healthz", s.healthz)
 	return mux
 }
@@ -233,7 +241,7 @@ func (s *Server) view(r *http.Request) pageView {
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl.Execute(w, s.view(r)); err != nil {
+	if err := s.tmpl.ExecuteTemplate(w, "index.html", s.view(r)); err != nil {
 		log.Printf("rendering index: %v", err)
 	}
 }
@@ -310,6 +318,19 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		log.Printf("encoding status: %v", err)
+	}
+}
+
+// logsPage serves the in-memory log tail. JSON /status stays current-state
+// only; logs are the historical, human-readable record.
+func (s *Server) logsPage(w http.ResponseWriter, r *http.Request) {
+	lines := 200
+	if n, err := strconv.Atoi(r.URL.Query().Get("lines")); err == nil && n > 0 {
+		lines = min(n, 1000)
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if rows := s.logs.Lines(lines); len(rows) > 0 {
+		_, _ = w.Write([]byte(strings.Join(rows, "\n") + "\n"))
 	}
 }
 

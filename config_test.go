@@ -13,7 +13,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.Addr != ":8080" || cfg.Plug != "WeMo Switch" || cfg.Pin != "GPIO4" || cfg.DHTType != "dht12" {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
-	if cfg.ADCAddr != 0x48 || cfg.Sample != 30*time.Second {
+	if cfg.ADCAddr != 0x48 || cfg.Sample != 30*time.Second || cfg.DB != "plantpi.db" {
 		t.Errorf("unexpected ADC/sample defaults: %+v", cfg)
 	}
 	if len(cfg.Soil) != 4 {
