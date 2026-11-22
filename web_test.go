@@ -30,17 +30,7 @@ func TestStatusIncludesDashboardData(t *testing.T) {
 		t.Fatalf("/status returned %d", recorder.Code)
 	}
 
-	var response struct {
-		Host     string   `json:"host"`
-		Demo     bool     `json:"demo"`
-		Status   string   `json:"status"`
-		Warnings []string `json:"warnings"`
-		Sensor   struct {
-			Spectrum []spectrumBand `json:"spectrum"`
-			Channels []uint16       `json:"as7343_channels"`
-			Soil     []SoilSnapshot `json:"soil_sensors"`
-		} `json:"sensor"`
-	}
+	var response statusResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}

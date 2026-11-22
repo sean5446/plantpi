@@ -1,0 +1,79 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strconv"
+	"time"
+)
+
+// Config holds every command-line setting in one place, so adding a new device
+// (for example a status ring) only means adding fields here and wiring them in
+// main.go.
+type Config struct {
+	Addr       string
+	Plug       string
+	PlugHost   string
+	Pin        string
+	I2CBus     string
+	ADCAddr    uint8
+	Sample     time.Duration
+	Soil       []SoilConfig
+	Demo       bool
+	DemoFaults bool
+}
+
+// LoadConfig parses and validates flags. Help is returned as flag.ErrHelp so
+// main can exit quietly instead of treating it as a failure.
+func LoadConfig(args []string) (Config, error) {
+	fs := flag.NewFlagSet("plantpi", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the caller reports errors once, consistently
+
+	addr := fs.String("addr", ":8080", "HTTP listen address")
+	plug := fs.String("plug", "WeMo Switch", "WeMo friendly name to discover")
+	plugHost := fs.String("plug-host", "", "WeMo host/IP instead of SSDP discovery")
+	pin := fs.String("pin", "GPIO4", "DHT11 data pin (physical pin 7 on a Pi)")
+	i2cBus := fs.String("i2c", "", "I2C bus for the light/ADC sensors (empty = first available)")
+	adcAddrText := fs.String("adc-addr", "0x48", "I2C address of the ADS1115 for the soil probes")
+	sample := fs.Duration("sample", 30*time.Second, "sensor sampling interval")
+	soilNames := fs.String("soil-names", "soil1,soil2,soil3,soil4", "comma-separated probe names (AIN0..AIN3)")
+	soilDry := fs.String("soil-dry", "", "comma-separated dry voltages, one per probe")
+	soilWet := fs.String("soil-wet", "", "comma-separated wet voltages, one per probe")
+	demo := fs.Bool("demo", false, "use simulated sensors and plug (safe local preview)")
+	demoFaults := fs.Bool("demo-faults", true, "in demo mode, show an example disconnected and stale probe")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return Config{}, err
+		}
+		return Config{}, fmt.Errorf("flags: %w", err)
+	}
+
+	adcAddr, err := strconv.ParseUint(*adcAddrText, 0, 8)
+	if err != nil {
+		return Config{}, fmt.Errorf("bad -adc-addr %q: %w", *adcAddrText, err)
+	}
+	soil, err := parseSoilConfig(*soilNames, *soilDry, *soilWet)
+	if err != nil {
+		return Config{}, fmt.Errorf("bad soil config: %w", err)
+	}
+
+	cfg := Config{
+		Addr:       *addr,
+		Plug:       *plug,
+		PlugHost:   *plugHost,
+		Pin:        *pin,
+		I2CBus:     *i2cBus,
+		ADCAddr:    uint8(adcAddr),
+		Sample:     *sample,
+		Soil:       soil,
+		Demo:       *demo,
+		DemoFaults: *demoFaults,
+	}
+	if cfg.Demo && cfg.Sample > 2*time.Second {
+		cfg.Sample = 2 * time.Second // keep the preview lively
+	}
+	return cfg, nil
+}
