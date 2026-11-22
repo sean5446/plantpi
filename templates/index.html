@@ -9,6 +9,7 @@
     body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
     h1 { margin-bottom: 0.2rem; }
     h2 { margin-top: 0; }
+    h3 { font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin: 1.1rem 0 .4rem; }
     .muted { opacity: .7; font-size: .9rem; }
     .small { font-size: .78rem; }
     .card { border: 1px solid #8886; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
@@ -34,6 +35,8 @@
     th { font-size: .78rem; text-transform: uppercase; opacity: .7; }
     .channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .35rem; font-size: .85rem; }
     .channels div { background: #8882; border-radius: 5px; padding: .3rem .45rem; }
+    .plants .metric .value { font-size: 1.1rem; }
+    .plants .metric .pill { font-size: .65rem; vertical-align: middle; }
 
     .spectrum { display: flex; align-items: flex-end; gap: 4px; height: 180px; border-bottom: 2px solid #8888; padding: .4rem .2rem 0; }
     .band { flex: 1 1 0; min-width: 22px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
@@ -66,15 +69,9 @@
 
   <div class="card">
     <h2>Conditions <span class="pill {{.Sensor.Status}}">{{.Sensor.Status}}</span></h2>
+
+    <h3>Light</h3>
     <div class="grid">
-      <div class="metric">
-        <div class="label">Air temperature <span class="pill {{.Sensor.DHTStatus}}">{{.Sensor.DHTStatus}}</span></div>
-        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureC}} &deg;C{{else}}&mdash;{{end}}</div>
-      </div>
-      <div class="metric">
-        <div class="label">Humidity</div>
-        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</div>
-      </div>
       <div class="metric">
         <div class="label">Light level <span class="pill {{.Sensor.VEMLStatus}}">{{.Sensor.VEMLStatus}}</span></div>
         <div class="value">{{if .Sensor.VEMLOK}}{{printf "%.1f" .Sensor.Lux}} lux{{else}}&mdash;{{end}}</div>
@@ -87,35 +84,53 @@
         <div class="label">Spectrum <span class="pill {{.Sensor.ASStatus}}">{{.Sensor.ASStatus}}</span></div>
         <div class="value">{{if .Sensor.ASOK}}12 bands{{else}}&mdash;{{end}}</div>
       </div>
+    </div>
+
+    <h3>Climate</h3>
+    <div class="grid">
       <div class="metric">
-        <div class="label">Plants</div>
-        <div class="value">{{len .Sensor.Soil}}</div>
+        <div class="label">Air temperature <span class="pill {{.Sensor.DHTStatus}}">{{.Sensor.DHTStatus}}</span></div>
+        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureC}} &deg;C{{else}}&mdash;{{end}}</div>
+      </div>
+      <div class="metric">
+        <div class="label">Humidity</div>
+        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</div>
       </div>
     </div>
-    {{if .Sensor.AgeSeconds}}<p class="muted">Last complete cycle: {{.Sensor.AgeSeconds}}s ago</p>{{end}}
-  </div>
 
-  <div class="card">
-    <h2>Soil moisture</h2>
-    <table>
-      <thead><tr><th>Plant</th><th>Input</th><th>Voltage</th><th>Raw</th><th>Moisture</th><th>Calibration (dry &rarr; wet)</th><th>Status</th></tr></thead>
-      <tbody>
-        {{range .Sensor.Soil}}
-        <tr>
-          <td><strong>{{.Name}}</strong></td>
-          <td>{{.Channel}}</td>
-          <td>{{printf "%.2f" .Voltage}} V</td>
-          <td>{{.Raw}}</td>
-          <td>{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}}</td>
-          <td>{{printf "%.2f" .DryV}} &rarr; {{printf "%.2f" .WetV}} V</td>
-          <td>
-            <span class="pill {{.Status}}">{{.Status}}</span>
-            {{if .Error}}<div class="muted small">{{.Error}}</div>{{end}}
-          </td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
+    <h3>Moisture</h3>
+    <div class="grid plants">
+      {{range .Sensor.Soil}}
+      <div class="metric">
+        <div class="label">{{.Name}}</div>
+        <div class="value">{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}} <span class="pill {{.Status}}">{{.Status}}</span></div>
+      </div>
+      {{end}}
+    </div>
+    <details>
+      <summary>Probe details (voltage, raw, calibration)</summary>
+      <table>
+        <thead><tr><th>Plant</th><th>Input</th><th>Voltage</th><th>Raw</th><th>Moisture</th><th>Calibration (dry &rarr; wet)</th><th>Status</th></tr></thead>
+        <tbody>
+          {{range .Sensor.Soil}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td>{{.Channel}}</td>
+            <td>{{printf "%.2f" .Voltage}} V</td>
+            <td>{{.Raw}}</td>
+            <td>{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}}</td>
+            <td>{{printf "%.2f" .DryV}} &rarr; {{printf "%.2f" .WetV}} V</td>
+            <td>
+              <span class="pill {{.Status}}">{{.Status}}</span>
+              {{if .Error}}<div class="muted small">{{.Error}}</div>{{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </details>
+
+    {{if .Sensor.AgeSeconds}}<p class="muted">Last complete cycle: {{.Sensor.AgeSeconds}}s ago</p>{{end}}
   </div>
 
   <div class="card">
@@ -149,7 +164,6 @@
       <span class="pill {{if .Plug.On}}state-on{{else}}state-off{{end}}">{{if .Plug.On}}ON{{else}}OFF{{end}}</span>
       {{if not .Plug.OK}}<span class="pill {{.Plug.Status}}">{{.Plug.Status}}</span> <span class="muted small">{{.Plug.Error}}</span>{{end}}
     </p>
-    <p class="muted small">Powered through {{.Plug.Name}}</p>
     <p class="muted">Mode: {{.Mode}} &middot; Desired: {{.Desired}}{{if .Next}} &middot; Next: {{.Next}}{{end}}</p>
     {{if .LastEvent}}<p class="muted">Last action: {{.LastEvent}}</p>{{end}}
 
@@ -167,6 +181,6 @@
     </form>
   </div>
 
-  <p class="muted small">Under the hood: DHT11 &middot; VEML7700 &middot; AS7343 &middot; ADS1115 &middot; {{.Plug.Name}} — details in <code>/status</code>. Debug endpoints: <code>GET /healthz</code>.</p>
+  <p class="muted small">Debug endpoints: <code>GET /status</code>, <code>GET /healthz</code></p>
 </body>
 </html>

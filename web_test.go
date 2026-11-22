@@ -98,9 +98,14 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	for _, want := range []string{
 		"Light spectrum", "Grow light", "class=\"band", "Needs attention",
 		"style=\"height:", "background:",
+		"<h3>Light</h3>", "<h3>Climate</h3>", "<h3>Moisture</h3>",
+		"Plant A", "Plant D", "Probe details",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
+	}
+	if strings.Contains(body, "Powered through") {
+		t.Error("dashboard still shows the underlying plug device")
 	}
 }

@@ -122,6 +122,32 @@ Open `http://zero.local:8080/`.
 
 ### JSON for remote debugging
 
+The **Conditions** card groups readings into Light, Climate, and Moisture. Every
+configured plant gets a moisture tile; voltage/raw/calibration details are under
+"Probe details".
+
+### Background work and update cadence
+
+This is one process with a handful of goroutines (Go's lightweight threads,
+multiplexed by the Go runtime):
+
+- The HTTP server runs on the main goroutine; `net/http` starts a goroutine per
+  request. Handlers only read cached snapshots and never touch hardware.
+- One `sensor.Run` goroutine samples the DHT11, VEML7700, AS7343, and ADS1115
+  **sequentially** — not one thread per sensor. That keeps the shared I²C bus
+  access serialized and respects the DHT11's timing. Every sample writes a new
+  snapshot behind an `RWMutex`; readers get a copy.
+- One `plug.Connect` goroutine does SSDP discovery at startup. Failed calls
+  re-open the plug on demand rather than blocking startup.
+- One `timer.Run` goroutine wakes every 10 s, plus an immediate check after each
+  UI action. It only sends a WeMo command when the desired state changes.
+
+Cadence: sensors every `-sample` (30 s default; demo mode uses 2 s), scheduler
+every 10 s, web pages on each request. A DHT11 retry burst can stretch one sensor
+cycle beyond the nominal interval. I²C devices are initialized once at startup,
+so a missing device needs a restart to be picked up later. All state is in
+memory and resets on restart.
+
 `GET /status` returns everything the dashboard shows, so another computer on the
 LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:
 
