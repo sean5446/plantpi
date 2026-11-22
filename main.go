@@ -24,24 +24,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var reader SensorReader
+	var sampler Sampler
 	var plugCtl PlugControl
 
 	if cfg.Demo {
-		demoSensor := NewDemoSensor(cfg.Soil, cfg.DemoFaults)
-		go demoSensor.Run(ctx, cfg.Sample)
-		reader = demoSensor
+		sampler = NewDemoSampler(cfg.Soil, cfg.DemoFaults)
 		plugCtl = NewDemoPlug()
 		log.Printf("demo mode: simulated sensors and plug; no hardware or network calls")
 	} else {
-		realSensor := NewSensor(cfg.Pin, cfg.I2CBus, cfg.ADCAddr, cfg.Soil)
-		go realSensor.Run(ctx, cfg.Sample)
-		reader = realSensor
-
+		sampler = newRealSampler(cfg)
 		realPlug := NewPlugController(cfg.Plug, cfg.PlugHost)
 		go realPlug.Connect(ctx)
 		plugCtl = realPlug
 	}
+	defer sampler.Close()
+
+	reader := NewSensor(sampler, cfg.Soil)
+	go reader.Run(ctx, cfg.Sample)
 
 	timer := NewTimer(plugCtl)
 	go timer.Run(ctx)

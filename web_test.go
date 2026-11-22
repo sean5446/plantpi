@@ -15,7 +15,9 @@ func newTestServer(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	plug := NewDemoPlug()
-	server, err := NewServer(NewDemoSensor(soil, true), plug, NewTimer(plug), true)
+	sensor := NewSensor(NewDemoSampler(soil, true), soil)
+	sensor.SampleNow()
+	server, err := NewServer(sensor, plug, NewTimer(plug), true)
 	if err != nil {
 		t.Fatal(err)
 	}

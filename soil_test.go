@@ -101,7 +101,8 @@ func TestDemoSensorStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sensor := NewDemoSensor(configs, true)
+	sensor := NewSensor(NewDemoSampler(configs, true), configs)
+	sensor.SampleNow()
 	snap := sensor.Snapshot()
 
 	if len(snap.Soil) != 4 {
