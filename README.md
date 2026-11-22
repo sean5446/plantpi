@@ -141,10 +141,6 @@ multiplexed by the Go runtime):
   re-open the plug on demand rather than blocking startup.
 - One `timer.Run` goroutine wakes every 10 s, plus an immediate check after each
   UI action. It only sends a WeMo command when the desired state changes.
-- An `IndicatorFanout` publishes a small `SystemStatus` view once a second. No
-  indicators are registered yet — this is the hook for a future status ring
-  (e.g. NeoPixel), which only has to implement `Indicator`. It reuses the same
-  snapshots as the web UI, so no extra polling or sensor goroutine is needed.
 
 Cadence: sensors every `-sample` (30 s default; demo mode uses 2 s), scheduler
 every 10 s, web pages on each request. A DHT11 retry burst can stretch one sensor

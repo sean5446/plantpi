@@ -29,7 +29,6 @@ type demoFault struct {
 	stale   bool
 }
 
-// demoSampler produces plausible readings without touching hardware.
 type demoSampler struct {
 	soil   []SoilConfig
 	faults map[int]demoFault
@@ -48,33 +47,29 @@ func NewDemoSampler(soil []SoilConfig, faults bool) *demoSampler {
 
 func (d *demoSampler) Close() error { return nil }
 
-func (d *demoSampler) Sample(now time.Time) SampleResult {
+// Sample writes demo values straight into the snapshot, just like the hardware
+// sampler. The Sensor holds the lock and derives all statuses afterwards.
+func (d *demoSampler) Sample(snap *SensorSnapshot, now time.Time) {
 	hour := float64(now.Hour()) + float64(now.Minute())/60
 	daylight := math.Max(0, math.Sin((hour-6)/12*math.Pi))
 	wave := func(offset float64) float64 {
 		return math.Sin(float64(now.Unix())/17 + offset)
 	}
 
-	result := SampleResult{
-		TemperatureC: 22.0 + 2.5*wave(0),
-		HumidityPct:  55 + 8*wave(1.7),
-		DHTOK:        true,
-	}
+	snap.TemperatureC = 22.0 + 2.5*wave(0)
+	snap.HumidityPct = 55 + 8*wave(1.7)
+	markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
 
-	result.Lux = 150 + daylight*12500 + 200*wave(2.3)
-	if result.Lux < 0 {
-		result.Lux = 0
+	snap.Lux = 150 + daylight*12500 + 200*wave(2.3)
+	if snap.Lux < 0 {
+		snap.Lux = 0
 	}
-	result.WhiteCount = uint16(result.Lux / 2)
-	result.VEMLOK = true
+	snap.WhiteCount = uint16(snap.Lux / 2)
+	markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, now)
 
-	result.Channels = make([]uint16, len(as7343ChannelNames))
-	for i := range result.Channels {
-		name := ""
-		if i < len(as7343ChannelNames) {
-			name = as7343ChannelNames[i]
-		}
-		shape, ok := demoSpectrumShape[name]
+	channels := make([]uint16, len(as7343ChannelNames))
+	for i := range channels {
+		shape, ok := demoSpectrumShape[as7343ChannelNames[i]]
 		if !ok {
 			shape = 0.25 // aggregate channels have no single wavelength
 		}
@@ -82,33 +77,32 @@ func (d *demoSampler) Sample(now time.Time) SampleResult {
 		if value < 0 {
 			value = 0
 		}
-		result.Channels[i] = uint16(value)
+		channels[i] = uint16(value)
 	}
-	result.ASOK = true
+	snap.Channels = channels
+	markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, now)
 
 	for i, config := range d.soil {
+		if i >= len(snap.Soil) {
+			break
+		}
+		reading := &snap.Soil[i]
 		target := 0.42 + 0.12*wave(float64(i)+2.1)
 		voltage := config.DryV + (config.WetV-config.DryV)*target
-		reading := SoilReading{
-			Raw:     int16(8000 + 9000*wave(float64(i)+4)),
-			Voltage: voltage,
-			Percent: moisturePercent(voltage, config.DryV, config.WetV),
-			OK:      true,
-		}
+		reading.Raw = int16(8000 + 9000*wave(float64(i)+4))
+		reading.Voltage = voltage
+		reading.Percent = moisturePercent(voltage, config.DryV, config.WetV)
+		markOK(&reading.OK, &reading.Error, &reading.LastGood, now)
 		if fault, broken := d.faults[i]; broken {
-			reading.OK = false
-			reading.Error = fault.message
+			markErr(&reading.OK, &reading.Error, fault.message)
 			if fault.stale {
 				stale := now.Add(-5 * time.Minute)
 				reading.LastGood = &stale
 			} else {
-				reading.ResetGood = true
+				reading.LastGood = nil
 			}
 		}
-		result.Soil = append(result.Soil, reading)
 	}
-
-	return result
 }
 
 // DemoPlug mirrors the WeMo controller without sending any network traffic.

@@ -8,9 +8,8 @@ import (
 	"periph.io/x/conn/v3/i2c/i2creg"
 )
 
-// realSampler owns the hardware. It is created once at startup; a device that
-// fails to initialize reports that error on every cycle instead of blocking the
-// other readings.
+// realSampler owns the hardware. A device that fails to initialize reports that
+// error on every cycle instead of blocking the other readings.
 type realSampler struct {
 	soil []SoilConfig
 	bus  interface{ Close() error }
@@ -85,60 +84,57 @@ func (r *realSampler) Close() error {
 	return r.bus.Close()
 }
 
-func (r *realSampler) Sample(now time.Time) SampleResult {
-	var result SampleResult
-
+func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time) {
 	if r.dhtDev == nil {
-		result.DHTError = r.dhtErr
+		markErr(&snap.DHTOK, &snap.DHTError, r.dhtErr)
 	} else if humidity, temperature, err := r.dhtDev.ReadRetry(11); err != nil {
-		result.DHTError = err.Error()
+		markErr(&snap.DHTOK, &snap.DHTError, err.Error())
 		log.Printf("sensor: DHT11 read: %v", err)
 	} else {
-		result.TemperatureC = temperature
-		result.HumidityPct = humidity
-		result.DHTOK = true
+		snap.TemperatureC = temperature
+		snap.HumidityPct = humidity
+		markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, now)
 	}
 
 	if r.veml == nil {
-		result.VEMLError = r.vemlErr
+		markErr(&snap.VEMLOK, &snap.VEMLError, r.vemlErr)
 	} else if lux, white, err := r.veml.read(); err != nil {
-		result.VEMLError = err.Error()
+		markErr(&snap.VEMLOK, &snap.VEMLError, err.Error())
 		log.Printf("sensor: VEML7700 read: %v", err)
 	} else {
-		result.Lux = lux
-		result.WhiteCount = white
-		result.VEMLOK = true
+		snap.Lux = lux
+		snap.WhiteCount = white
+		markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, now)
 	}
 
 	if r.spectral == nil {
-		result.ASError = r.asErr
+		markErr(&snap.ASOK, &snap.ASError, r.asErr)
 	} else if channels, err := r.spectral.read(); err != nil {
-		result.ASError = err.Error()
+		markErr(&snap.ASOK, &snap.ASError, err.Error())
 		log.Printf("sensor: AS7343 read: %v", err)
 	} else {
-		result.Channels = channels
-		result.ASOK = true
+		snap.Channels = append([]uint16(nil), channels...)
+		markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, now)
 	}
 
-	for _, probe := range r.soil {
-		reading := SoilReading{}
-		switch {
-		case r.adc == nil:
-			reading.Error = r.adcErr
-		default:
-			raw, voltage, err := r.adc.read(probe.Channel)
-			if err != nil {
-				reading.Error = err.Error()
-				log.Printf("sensor: soil %s: %v", probe.Name, err)
-			} else {
-				reading.Raw = raw
-				reading.Voltage = voltage
-				reading.Percent = moisturePercent(voltage, probe.DryV, probe.WetV)
-				reading.OK = true
-			}
+	for i, probe := range r.soil {
+		if i >= len(snap.Soil) {
+			break
 		}
-		result.Soil = append(result.Soil, reading)
+		reading := &snap.Soil[i]
+		if r.adc == nil {
+			markErr(&reading.OK, &reading.Error, r.adcErr)
+			continue
+		}
+		raw, voltage, err := r.adc.read(probe.Channel)
+		if err != nil {
+			markErr(&reading.OK, &reading.Error, err.Error())
+			log.Printf("sensor: soil %s: %v", probe.Name, err)
+			continue
+		}
+		reading.Raw = raw
+		reading.Voltage = voltage
+		reading.Percent = moisturePercent(voltage, probe.DryV, probe.WetV)
+		markOK(&reading.OK, &reading.Error, &reading.LastGood, now)
 	}
-
-	return result
 }

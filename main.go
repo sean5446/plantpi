@@ -24,7 +24,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var sampler Sampler
+	var sampler source
 	var plugCtl Actuator
 
 	if cfg.Demo {
@@ -49,13 +49,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("web: %v", err)
 	}
-
-	// No indicators are registered yet. A future status ring only needs to
-	// implement Indicator and be added here; nothing else has to change.
-	fanout := NewIndicatorFanout(func() SystemStatus {
-		return BuildSystemStatus(reader, plugCtl, timer, web.host, cfg.Demo)
-	})
-	go fanout.Run(ctx, time.Second)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

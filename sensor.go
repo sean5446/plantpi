@@ -22,6 +22,22 @@ func statusFor(ok bool, lastGood *time.Time) string {
 	return statusDisconnected
 }
 
+// source produces readings. The Sensor owns the lock and the status rules;
+// sources only write values and OK/error flags into the snapshot.
+type source interface {
+	Sample(snap *SensorSnapshot, now time.Time)
+	Close() error
+}
+
+func markOK(ok *bool, errField *string, lastGood **time.Time, now time.Time) {
+	*ok, *errField = true, ""
+	*lastGood = &now
+}
+
+func markErr(ok *bool, errField *string, message string) {
+	*ok, *errField = false, message
+}
+
 // SoilSnapshot is one calibrated capacitive probe.
 type SoilSnapshot struct {
 	Name     string     `json:"name"`
@@ -136,18 +152,18 @@ func finalizeSensorSnapshot(snap *SensorSnapshot) {
 }
 
 // Sensor owns the snapshot and the sampling loop. It does not know where the
-// readings come from — that is the Sampler's job.
+// readings come from — that is the source's job.
 type Sensor struct {
-	sampler Sampler
+	source source
 
 	mu   sync.RWMutex
 	snap SensorSnapshot
 }
 
-func NewSensor(sampler Sampler, soil []SoilConfig) *Sensor {
+func NewSensor(src source, soil []SoilConfig) *Sensor {
 	return &Sensor{
-		sampler: sampler,
-		snap:    initialSensorSnapshot(soil),
+		source: src,
+		snap:   initialSensorSnapshot(soil),
 	}
 }
 
@@ -158,12 +174,15 @@ func (s *Sensor) update(fn func(*SensorSnapshot)) {
 }
 
 // SampleNow runs one cycle immediately. Run uses it, and tests can use it to
-// exercise a sampler without starting a goroutine.
+// exercise a source without starting a goroutine.
 func (s *Sensor) SampleNow() {
 	now := time.Now()
-	result := s.sampler.Sample(now)
 	s.update(func(sn *SensorSnapshot) {
-		applySample(sn, result, now)
+		s.source.Sample(sn, now)
+		finalizeSensorSnapshot(sn)
+		if sn.OK {
+			sn.UpdatedAt = &now
+		}
 	})
 }
 
