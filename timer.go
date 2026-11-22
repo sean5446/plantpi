@@ -93,7 +93,7 @@ type TimerSnapshot struct {
 }
 
 type Timer struct {
-	plug PlugControl
+	plug Actuator
 
 	mu          sync.RWMutex
 	enabled     bool
@@ -104,7 +104,7 @@ type Timer struct {
 	lastEventAt time.Time
 }
 
-func NewTimer(plug PlugControl) *Timer {
+func NewTimer(plug Actuator) *Timer {
 	on, _ := parseClock("18:00")
 	off, _ := parseClock("23:00")
 	return &Timer{plug: plug, on: on, off: off}

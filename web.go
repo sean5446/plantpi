@@ -18,14 +18,14 @@ var templateFS embed.FS
 
 type Server struct {
 	sensor SensorReader
-	plug   PlugControl
+	plug   Actuator
 	timer  *Timer
 	demo   bool
 	host   string
 	tmpl   *template.Template
 }
 
-func NewServer(sensor SensorReader, plug PlugControl, timer *Timer, demo bool) (*Server, error) {
+func NewServer(sensor SensorReader, plug Actuator, timer *Timer, demo bool) (*Server, error) {
 	tmpl, err := template.ParseFS(templateFS, "templates/index.html")
 	if err != nil {
 		return nil, err
