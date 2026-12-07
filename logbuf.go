@@ -5,7 +5,7 @@ import (
 	"sync"
 )
 
-// logBuffer keeps the most recent log lines in memory so /logs can serve them
+// logBuffer keeps the most recent log lines in memory so /logs and /logs.txt can serve them
 // without a log file. The same lines still go to stderr for journalctl.
 type logBuffer struct {
 	mu    sync.Mutex

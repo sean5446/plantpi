@@ -1,0 +1,32 @@
+{{define "navstyles"}}
+<style>
+  .tabs { display: flex; flex-wrap: wrap; gap: .25rem; margin: 1rem 0 1.5rem; border-bottom: 1px solid #8886; }
+  .tabs a { padding: .5rem .9rem; border-radius: 8px 8px 0 0; text-decoration: none; color: inherit; opacity: .7; border: 1px solid transparent; border-bottom: none; }
+  .tabs a:hover { opacity: 1; background: #8882; }
+  .tabs a.active { opacity: 1; background: #2e7d32; color: white; }
+  .debug { margin-top: 2rem; border-top: 1px solid #8884; padding-top: .8rem; font-size: .85rem; }
+  .debug summary { cursor: pointer; opacity: .7; }
+  .debug-links { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin-top: .6rem; opacity: .8; }
+  .debug-links code { font-size: .95em; }
+</style>
+{{end}}
+
+{{define "nav"}}
+<nav class="tabs" aria-label="Primary">
+  <a href="/"{{if eq .Active "dashboard"}} class="active" aria-current="page"{{end}}>Dashboard</a>
+  <a href="/history"{{if eq .Active "history"}} class="active" aria-current="page"{{end}}>History</a>
+  <a href="/config"{{if eq .Active "config"}} class="active" aria-current="page"{{end}}>Config</a>
+  <a href="/logs"{{if eq .Active "logs"}} class="active" aria-current="page"{{end}}>Logs</a>
+</nav>
+{{end}}
+
+{{define "debug"}}
+<details class="debug">
+  <summary>Debug endpoints (for agents and scripts)</summary>
+  <div class="debug-links">
+    <span><code>GET /status</code> &middot; <a href="/status">current state JSON</a></span>
+    <span><code>GET /logs.txt</code> &middot; <a href="/logs.txt">raw log tail</a></span>
+    <span><code>GET /healthz</code> &middot; <a href="/healthz">health check</a></span>
+  </div>
+</details>
+{{end}}

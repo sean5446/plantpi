@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Config · Plant station</title>
+  <title>Config · plantpi</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
     body { max-width: 700px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
@@ -19,10 +19,12 @@
     .message { color: #2e7d32; }
     code { font-size: .9em; }
   </style>
+  {{template "navstyles" .}}
 </head>
 <body>
-  <h1>Plant station config</h1>
-  <div class="muted">{{.Now}} &middot; <a href="/">Dashboard</a> &middot; <a href="/history">History</a> &middot; <a href="/logs">Logs</a></div>
+  <h1>plantpi config</h1>
+  {{template "nav" .}}
+  <div class="muted">{{.Now}}</div>
 
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Message}}<p class="message">{{.Message}}</p>{{end}}
@@ -50,5 +52,7 @@
   </form>
 
   <p class="muted small">Saved in SQLite and applied immediately. Startup defaults come from CLI flags; log-file rotation stays a startup flag.</p>
+
+  {{template "debug" .}}
 </body>
 </html>

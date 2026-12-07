@@ -19,10 +19,11 @@ func main() {
 
 	cfg, err := LoadConfig(os.Args[1:])
 	if errors.Is(err, flag.ErrHelp) {
+		PrintHelp(os.Stdout)
 		return
 	}
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		log.Fatalf("config: %v (try --help)", err)
 	}
 
 	writers := []io.Writer{os.Stderr, logs}

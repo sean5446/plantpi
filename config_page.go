@@ -8,6 +8,7 @@ import (
 )
 
 type configView struct {
+	Active   string
 	Now      string
 	Settings Settings
 	Error    string
@@ -17,6 +18,7 @@ type configView struct {
 func (s *Server) configPage(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	view := configView{
+		Active:   "config",
 		Now:      time.Now().Format("2006-01-02 15:04:05 MST"),
 		Settings: s.settings.Get(),
 		Error:    query.Get("err"),

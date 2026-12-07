@@ -20,6 +20,7 @@ type metricGroup struct {
 }
 
 type historyView struct {
+	Active string
 	Now    string
 	Metric string
 	Label  string
@@ -81,6 +82,7 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 	}
 	label, unit := metricInfo(metric)
 	view := historyView{
+		Active: "history",
 		Now:    time.Now().Format("2006-01-02 15:04:05 MST"),
 		Metric: metric,
 		Label:  label,

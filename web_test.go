@@ -104,6 +104,7 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 		"style=\"height:", "background:",
 		"<h3>Light</h3>", "<h3>Climate</h3>", "<h3>Moisture</h3>",
 		"Plant A", "Plant D", "Probe details",
+		"<h1>plantpi</h1>", "Debug endpoints",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
@@ -177,23 +178,72 @@ func TestConfigPageRejectsBadInput(t *testing.T) {
 	}
 }
 
-func TestLogsEndpoint(t *testing.T) {
+func TestNavigationTabs(t *testing.T) {
+	server := newTestServer(t)
+	pages := []struct {
+		path   string
+		active string
+	}{
+		{"/", "Dashboard"},
+		{"/history?metric=temp", "History"},
+		{"/config", "Config"},
+		{"/logs", "Logs"},
+	}
+	for _, page := range pages {
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, page.path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET %s returned %d", page.path, recorder.Code)
+		}
+		body := recorder.Body.String()
+		for _, tab := range []string{"Dashboard", "History", "Config", "Logs"} {
+			if !strings.Contains(body, ">"+tab+"</a>") {
+				t.Errorf("%s missing tab %q", page.path, tab)
+			}
+		}
+		want := `class="active" aria-current="page">` + page.active + "</a>"
+		if !strings.Contains(body, want) {
+			t.Errorf("%s missing active tab %q", page.path, page.active)
+		}
+	}
+}
+
+func TestLogsPageAndTextEndpoint(t *testing.T) {
 	logs := newLogBuffer(10)
 	_, _ = logs.Write([]byte("first line\nsecond line\n"))
 	server, err := NewServer(nil, nil, nil, nil, logs, testSettings(nil, nil), true)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/logs.txt?lines=1", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("/logs.txt returned %d", recorder.Code)
+	}
+	if body := recorder.Body.String(); !strings.Contains(body, "second line") || strings.Contains(body, "first line") {
+		t.Errorf("unexpected raw log tail: %q", body)
+	}
+	if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("content type = %q", recorder.Header().Get("Content-Type"))
+	}
+
+	recorder = httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/logs?lines=1", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("/logs returned %d", recorder.Code)
 	}
-	if body := recorder.Body.String(); !strings.Contains(body, "second line") || strings.Contains(body, "first line") {
-		t.Errorf("unexpected log tail: %q", body)
+	if ct := recorder.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content type = %q", ct)
 	}
-	if !strings.HasPrefix(recorder.Header().Get("Content-Type"), "text/plain") {
-		t.Errorf("content type = %q", recorder.Header().Get("Content-Type"))
+	body := recorder.Body.String()
+	for _, want := range []string{`<nav class="tabs"`, `href="/logs" class="active"`, "/logs.txt", "second line"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("/logs missing %q", want)
+		}
+	}
+	if strings.Contains(body, "first line") {
+		t.Error("/logs showed more lines than requested")
 	}
 }
 

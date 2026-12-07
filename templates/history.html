@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>History · Plant station</title>
+  <title>History · plantpi</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
     body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
@@ -21,10 +21,12 @@
     .small { font-size: .78rem; }
     .error { color: #c62828; }
   </style>
+  {{template "navstyles" .}}
 </head>
 <body>
   <h1>{{.Label}} history</h1>
-  <div class="muted">{{.Now}} &middot; {{.Range}} &middot; <a href="/">Dashboard</a> &middot; <a href="/config">Config</a> &middot; <a href="/logs">Logs</a></div>
+  {{template "nav" .}}
+  <div class="muted">{{.Now}} &middot; {{.Range}}</div>
 
   <div class="card">
     <h2>Metrics</h2>
@@ -43,6 +45,6 @@
     {{.Chart}}
   </div>
 
-  <p class="muted small"><a href="/">Dashboard</a> &middot; <a href="/status">JSON status</a> &middot; <a href="/logs">Logs</a></p>
+  {{template "debug" .}}
 </body>
 </html>

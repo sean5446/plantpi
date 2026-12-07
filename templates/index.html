@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Plant station</title>
+  <title>plantpi</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
     body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
@@ -56,10 +56,12 @@
     .message { color: #2e7d32; }
     code { font-size: .9em; }
   </style>
+  {{template "navstyles" .}}
 </head>
 <body>
-  <h1>Plant station</h1>
-  <div class="muted">{{.Now}} &middot; Grow light &amp; plant conditions &middot; <a href="/config">Config</a> &middot; <a href="/history">History</a> &middot; <a href="/logs">Logs</a></div>
+  <h1>plantpi</h1>
+  {{template "nav" .}}
+  <div class="muted">{{.Now}} &middot; Grow light &amp; plant conditions</div>
 
   {{if .Demo}}<div class="banner demo"><strong>Preview mode.</strong> Simulated readings and a fake grow light — no hardware or network calls.</div>{{end}}
   {{if .Warnings}}
@@ -180,6 +182,6 @@
     </form>
   </div>
 
-  <p class="muted small">Debug endpoints: <code>GET /status</code> (current state), <code>GET /logs</code> (log tail), <code>GET /healthz</code></p>
+  {{template "debug" .}}
 </body>
 </html>

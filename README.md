@@ -9,7 +9,8 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
 - controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
 - serves a dashboard with manual overrides, a config page for the daily light
   window and sampling intervals, and per-metric history charts,
-- exposes `GET /status` (current state as JSON), `GET /logs` (log tail) and `GET /healthz`.
+- exposes `GET /status` (current state as JSON), `GET /logs` (HTML log viewer),
+  `GET /logs.txt` (plain-text log tail) and `GET /healthz`.
 
 Live readings and manual overrides are in memory; settings and history persist in
 SQLite. There is no systemd unit yet.
@@ -73,7 +74,7 @@ ssh queso@zero.local
 ./plantpi -addr :8080
 ```
 
-Useful flags:
+Run `./plantpi --help` for grouped help on every flag. A quick reference:
 
 ```text
 -addr      listen address (default :8080)
@@ -154,12 +155,13 @@ FROM hourly ORDER BY ts DESC LIMIT 10;
 the last day and hourly averages beyond that. Other keys are `humidity`, `lux`,
 `white`, `light`, `spectrum:<channel name>` and `soil:<probe name>`.
 
-`GET /logs?lines=200` returns the last 200 log lines as plain text (up to 1000
-buffered in memory). The app writes `plantpi.log` itself and rotates it at 1 MiB,
-keeping three backups (`plantpi.log.1` … `.3`); configure with `-log-file`,
-`-log-max-mb` and `-log-keep`. There is no unbounded shell redirect. **`GET
-/status` is current state only** — historical text belongs in `/logs`, and
-historical readings in SQLite.
+`GET /logs` renders the last log lines in the dashboard UI (with navigation);
+`GET /logs.txt?lines=200` returns the same tail as plain text for scripts and
+agents (up to 1000 lines buffered in memory). The app writes `plantpi.log` itself
+and rotates it at 1 MiB, keeping three backups (`plantpi.log.1` … `.3`);
+configure with `-log-file`, `-log-max-mb` and `-log-keep`. There is no unbounded
+shell redirect. **`GET /status` is current state only** — historical text belongs
+in `/logs` or `/logs.txt`, and historical readings in SQLite.
 
 ### JSON for remote debugging
 

@@ -10,8 +10,12 @@ GOARM   ?= 6
 build:
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) GOARM=$(GOARM) go build -trimpath -ldflags="-s -w" -o $(BINARY) .
 
+# Copy alongside the running binary, then rename over it. A direct scp fails
+# with ETXTBSY while the old binary is executing; rename swaps the directory
+# entry without touching the running inode.
 deploy: build
-	scp $(BINARY) $(PI_HOST):~/plantpi
+	scp $(BINARY) $(PI_HOST):~/plantpi.new
+	ssh $(PI_HOST) 'chmod +x ~/plantpi.new && mv ~/plantpi.new ~/plantpi'
 
 run:
 	go run .
