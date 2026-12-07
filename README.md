@@ -13,7 +13,8 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
   `GET /logs.txt` (plain-text log tail) and `GET /healthz`.
 
 Live readings and manual overrides are in memory; settings and history persist in
-SQLite. There is no systemd unit yet.
+SQLite. The repo does not include a service file; on the Pi it runs as a user
+systemd service.
 
 ## Wiring
 
@@ -120,6 +121,38 @@ probes so you can see the warning/disconnected states; pass `-demo-faults=false`
 to show all probes healthy. Without `-demo`, running `go run .` here still works,
 but missing GPIO/I²C/WeMo devices are reported in the UI and JSON instead of
 crashing the server.
+
+## Project layout
+
+The root package is `main`: wiring, shared snapshot/settings types, the HTTP
+layer, and the sampling loop. Self-contained pieces live under `internal/`,
+which Go restricts to this module. Subfolders are ordinary Go packages — there
+is still just one `go.mod`, and they are imported as `plantpi/internal/...`.
+
+| Package | Responsibility |
+| --- | --- |
+| `main` (root) | flags/config, sensor loop and snapshots, timer, WeMo plug, settings, HTTP handlers |
+| `internal/sensors` | hardware drivers: DHT12/DHT11, VEML7700, AS7343, ADS1115, and the I²C register helper |
+| `internal/store` | SQLite persistence: raw readings, hourly rollups, settings blob, history queries |
+| `internal/logging` | in-memory log tail for `/logs` and the size-capped `plantpi.log` writer |
+
+HTML templates stay in `templates/` and are embedded into the binary with
+`//go:embed`.
+
+Two boundaries are deliberate:
+
+- `internal/sensors` knows nothing about the dashboard. It returns plain
+  readings; `sampler_real.go` translates them into a `SensorSnapshot`.
+- `internal/store` has its own `Reading`/`Soil`/`Point` types and stores
+  settings as an opaque JSON blob. `persistence.go` converts between those and
+  the app's live types, so the database layer does not depend on the web or
+  sensor snapshot types.
+
+If the root keeps growing, the next natural boundary is `internal/web`, but it
+currently depends on the live `Sensor`, `Timer`, and `Settings` types, so it
+needs interfaces or a shared model first. There is no need to create a new Go
+module per folder; one module with a few `internal` packages is the normal shape
+for an application this size.
 
 ## Using the UI
 
