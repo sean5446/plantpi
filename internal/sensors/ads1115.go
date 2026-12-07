@@ -1,4 +1,4 @@
-package main
+package sensors
 
 import (
 	"fmt"
@@ -14,12 +14,12 @@ const (
 	adsLSB           = adsFullScale / 32768.0
 )
 
-type ads1115 struct {
+type ADS1115 struct {
 	dev *i2cDevice
 }
 
-func newADS1115(bus i2c.Bus, addr uint8) (*ads1115, error) {
-	return &ads1115{dev: &i2cDevice{bus: bus, addr: uint16(addr)}}, nil
+func NewADS1115(bus i2c.Bus, addr uint8) (*ADS1115, error) {
+	return &ADS1115{dev: &i2cDevice{bus: bus, addr: uint16(addr)}}, nil
 }
 
 // adsConfig starts a single-shot conversion on one single-ended input.
@@ -29,7 +29,7 @@ func adsConfig(channel int) uint16 {
 	return 0x8000 | mux | 0x0200 | 0x0100 | 0x0080
 }
 
-func (a *ads1115) read(channel int) (raw int16, voltage float64, err error) {
+func (a *ADS1115) Read(channel int) (raw int16, voltage float64, err error) {
 	if channel < 0 || channel > 3 {
 		return 0, 0, fmt.Errorf("ADS1115 channel %d out of range", channel)
 	}

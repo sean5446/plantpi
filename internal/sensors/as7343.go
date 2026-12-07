@@ -1,4 +1,4 @@
-package main
+package sensors
 
 import (
 	"encoding/binary"
@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	as7343Addr   = 0x39
+	AS7343Addr   = 0x39
 	as7343PartID = 0x81
 
 	asRegEnable  = 0x80
@@ -28,9 +28,9 @@ const (
 	asRegGPIO    = 0x6B
 )
 
-// as7343ChannelNames follows the 18-channel auto-SMUX order in Adafruit's
+// AS7343ChannelNames follows the 18-channel auto-SMUX order in Adafruit's
 // CircuitPython driver.
-var as7343ChannelNames = []string{
+var AS7343ChannelNames = []string{
 	"FZ 450nm", "FY 555nm", "FXL 600nm", "NIR 855nm",
 	"VIS TL 0", "VIS BR 0", "F2 425nm", "F3 475nm",
 	"F4 515nm", "F6 640nm", "VIS TL 1", "VIS BR 1",
@@ -38,13 +38,13 @@ var as7343ChannelNames = []string{
 	"VIS TL 2", "VIS BR 2",
 }
 
-type as7343 struct {
+type AS7343 struct {
 	dev *i2cDevice
 }
 
 // setBank switches between register bank 0 (0x80+) and bank 1 (0x58-0x7F).
 // CFG0 is readable in both banks.
-func (a *as7343) setBank(bank1 bool) error {
+func (a *AS7343) setBank(bank1 bool) error {
 	cfg, err := a.dev.read8(asRegCFG0)
 	if err != nil {
 		return err
@@ -57,8 +57,8 @@ func (a *as7343) setBank(bank1 bool) error {
 	return a.dev.write8(asRegCFG0, cfg)
 }
 
-func newAS7343(bus i2c.Bus) (*as7343, error) {
-	a := &as7343{dev: &i2cDevice{bus: bus, addr: as7343Addr}}
+func NewAS7343(bus i2c.Bus) (*AS7343, error) {
+	a := &AS7343{dev: &i2cDevice{bus: bus, addr: AS7343Addr}}
 
 	if err := a.setBank(true); err != nil {
 		return nil, fmt.Errorf("selecting AS7343 bank 1: %w", err)
@@ -152,8 +152,8 @@ func newAS7343(bus i2c.Bus) (*as7343, error) {
 	return a, nil
 }
 
-// read performs one spectral measurement and returns all 18 channel counts.
-func (a *as7343) read() ([]uint16, error) {
+// Read performs one spectral measurement and returns all 18 channel counts.
+func (a *AS7343) Read() ([]uint16, error) {
 	enable, err := a.dev.read8(asRegEnable)
 	if err != nil {
 		return nil, err
@@ -200,7 +200,7 @@ func (a *as7343) read() ([]uint16, error) {
 	if _, err := a.dev.read8(asRegAStatus); err != nil { // latch channel data
 		return nil, err
 	}
-	raw, err := a.dev.readBytes(asRegData0, len(as7343ChannelNames)*2)
+	raw, err := a.dev.readBytes(asRegData0, len(AS7343ChannelNames)*2)
 	if err != nil {
 		return nil, fmt.Errorf("reading AS7343 channels: %w", err)
 	}
@@ -210,7 +210,7 @@ func (a *as7343) read() ([]uint16, error) {
 		return nil, err
 	}
 
-	channels := make([]uint16, len(as7343ChannelNames))
+	channels := make([]uint16, len(AS7343ChannelNames))
 	for i := range channels {
 		channels[i] = binary.LittleEndian.Uint16(raw[i*2:])
 	}

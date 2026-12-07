@@ -1,4 +1,4 @@
-package main
+package sensors
 
 import (
 	"fmt"
@@ -7,19 +7,19 @@ import (
 	"periph.io/x/conn/v3/i2c"
 )
 
-// veml7700Addr is the fixed I2C address of the VEML7700.
-const veml7700Addr = 0x10
+// VEML7700Addr is the fixed I2C address of the VEML7700.
+const VEML7700Addr = 0x10
 
 // With 1/8 gain and a 100 ms integration time, one ALS count is 0.5376 lux.
 // This mirrors the resolution calculation in Adafruit's CircuitPython driver.
 const veml7700LuxPerCount = 0.5376
 
-type veml7700 struct {
+type VEML7700 struct {
 	dev *i2cDevice
 }
 
-func newVEML7700(bus i2c.Bus) (*veml7700, error) {
-	dev := &i2cDevice{bus: bus, addr: veml7700Addr}
+func NewVEML7700(bus i2c.Bus) (*VEML7700, error) {
+	dev := &i2cDevice{bus: bus, addr: VEML7700Addr}
 
 	// ALS_CONF_0: gain 1/8 (bits 12:11), integration 100 ms (bits 9:6),
 	// interrupts off, ALS not shut down. Lowest gain avoids saturation at init.
@@ -29,10 +29,10 @@ func newVEML7700(bus i2c.Bus) (*veml7700, error) {
 	}
 
 	time.Sleep(10 * time.Millisecond)
-	return &veml7700{dev: dev}, nil
+	return &VEML7700{dev: dev}, nil
 }
 
-func (v *veml7700) read() (lux float64, white uint16, err error) {
+func (v *VEML7700) Read() (lux float64, white uint16, err error) {
 	als, err := v.dev.read16(0x04)
 	if err != nil {
 		return 0, 0, fmt.Errorf("reading VEML7700 ALS: %w", err)

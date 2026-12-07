@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"periph.io/x/conn/v3/i2c/i2creg"
+
+	"plantpi/internal/sensors"
 )
 
 // realSampler owns the hardware. A device that fails to initialize reports that
@@ -13,23 +15,23 @@ type realSampler struct {
 	soil []SoilConfig
 	bus  interface{ Close() error }
 
-	dhtDev *dhtSensor
+	dhtDev *sensors.DHT
 	dhtErr string
 
-	veml    *veml7700
+	veml    *sensors.VEML7700
 	vemlErr string
 
-	spectral *as7343
+	spectral *sensors.AS7343
 	asErr    string
 
-	adc    *ads1115
+	adc    *sensors.ADS1115
 	adcErr string
 }
 
 func newRealSampler(cfg Config) *realSampler {
 	r := &realSampler{soil: cfg.Soil}
 
-	if dev, err := newDHTSensor(cfg.Pin, cfg.DHTType); err != nil {
+	if dev, err := sensors.NewDHT(cfg.Pin, cfg.DHTType); err != nil {
 		r.dhtErr = err.Error()
 		log.Printf("sensor: %s on %s: %v", cfg.DHTType, cfg.Pin, err)
 	} else {
@@ -46,23 +48,23 @@ func newRealSampler(cfg Config) *realSampler {
 	}
 	r.bus = bus
 
-	if veml, err := newVEML7700(bus); err != nil {
+	if veml, err := sensors.NewVEML7700(bus); err != nil {
 		r.vemlErr = err.Error()
 		log.Printf("sensor: VEML7700: %v", err)
 	} else {
 		r.veml = veml
-		log.Printf("sensor: VEML7700 found at 0x%02X", veml7700Addr)
+		log.Printf("sensor: VEML7700 found at 0x%02X", sensors.VEML7700Addr)
 	}
 
-	if spectral, err := newAS7343(bus); err != nil {
+	if spectral, err := sensors.NewAS7343(bus); err != nil {
 		r.asErr = err.Error()
 		log.Printf("sensor: AS7343: %v", err)
 	} else {
 		r.spectral = spectral
-		log.Printf("sensor: AS7343 found at 0x%02X", as7343Addr)
+		log.Printf("sensor: AS7343 found at 0x%02X", sensors.AS7343Addr)
 	}
 
-	if adc, err := newADS1115(bus, cfg.ADCAddr); err != nil {
+	if adc, err := sensors.NewADS1115(bus, cfg.ADCAddr); err != nil {
 		r.adcErr = err.Error()
 		log.Printf("sensor: ADS1115: %v", err)
 	} else {
@@ -100,7 +102,7 @@ func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKi
 	if kinds&sampleLight != 0 {
 		if r.veml == nil {
 			markErr(&snap.VEMLOK, &snap.VEMLError, r.vemlErr)
-		} else if lux, white, err := r.veml.read(); err != nil {
+		} else if lux, white, err := r.veml.Read(); err != nil {
 			markErr(&snap.VEMLOK, &snap.VEMLError, err.Error())
 			log.Printf("sensor: VEML7700 read: %v", err)
 		} else {
@@ -113,7 +115,7 @@ func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKi
 	if kinds&sampleSpectrum != 0 {
 		if r.spectral == nil {
 			markErr(&snap.ASOK, &snap.ASError, r.asErr)
-		} else if channels, err := r.spectral.read(); err != nil {
+		} else if channels, err := r.spectral.Read(); err != nil {
 			markErr(&snap.ASOK, &snap.ASError, err.Error())
 			log.Printf("sensor: AS7343 read: %v", err)
 		} else {
@@ -134,7 +136,7 @@ func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKi
 			markErr(&reading.OK, &reading.Error, r.adcErr)
 			continue
 		}
-		raw, voltage, err := r.adc.read(probe.Channel)
+		raw, voltage, err := r.adc.Read(probe.Channel)
 		if err != nil {
 			markErr(&reading.OK, &reading.Error, err.Error())
 			log.Printf("sensor: soil %s: %v", probe.Name, err)

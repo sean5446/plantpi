@@ -1,4 +1,4 @@
-package main
+package sensors
 
 import (
 	"fmt"
@@ -11,17 +11,17 @@ import (
 	"periph.io/x/host/v3"
 )
 
-// dhtSensor reads a DHT12 (or DHT11) over the single-wire protocol. The bit
+// DHT reads a DHT12 (or DHT11) over the single-wire protocol. The bit
 // decoder is deliberately tolerant: real sensors and busy Pi CPUs occasionally
 // stretch a pulse past the textbook 26/70 us, and a bad frame is retried rather
 // than thrown away as a whole.
-type dhtSensor struct {
+type DHT struct {
 	pin      gpio.PinIO
 	dht12    bool
 	lastRead time.Time
 }
 
-func newDHTSensor(pinName, kind string) (*dhtSensor, error) {
+func NewDHT(pinName, kind string) (*DHT, error) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	if kind != "dht12" && kind != "dht11" {
 		return nil, fmt.Errorf("unknown DHT type %q (use dht12 or dht11)", kind)
@@ -36,14 +36,14 @@ func newDHTSensor(pinName, kind string) (*dhtSensor, error) {
 	if err := pin.Out(gpio.High); err != nil {
 		return nil, fmt.Errorf("pin %s: %w", pinName, err)
 	}
-	return &dhtSensor{
+	return &DHT{
 		pin:      pin,
 		dht12:    kind == "dht12",
 		lastRead: time.Now().Add(-time.Second),
 	}, nil
 }
 
-func (d *dhtSensor) Close() error { return d.pin.Out(gpio.High) }
+func (d *DHT) Close() error { return d.pin.Out(gpio.High) }
 
 type dhtEdge struct {
 	level gpio.Level
@@ -51,7 +51,7 @@ type dhtEdge struct {
 }
 
 // ReadRetry makes up to attempts reads, at least 2 s apart as the sensor needs.
-func (d *dhtSensor) ReadRetry(attempts int) (humidity, temperature float64, err error) {
+func (d *DHT) ReadRetry(attempts int) (humidity, temperature float64, err error) {
 	for i := 0; i < attempts; i++ {
 		humidity, temperature, err = d.read()
 		if err == nil {
@@ -62,7 +62,7 @@ func (d *dhtSensor) ReadRetry(attempts int) (humidity, temperature float64, err 
 	return 0, 0, err
 }
 
-func (d *dhtSensor) read() (humidity, temperature float64, err error) {
+func (d *DHT) read() (humidity, temperature float64, err error) {
 	if wait := 2*time.Second - time.Since(d.lastRead); wait > 0 {
 		time.Sleep(wait)
 	}
