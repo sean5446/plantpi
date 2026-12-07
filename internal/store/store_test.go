@@ -1,14 +1,16 @@
-package main
+package store
 
 import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"plantpi/internal/sensors"
 )
 
-func openTestStore(t *testing.T) *store {
+func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	s, err := openStore(filepath.Join(t.TempDir(), "history.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -17,15 +19,15 @@ func openTestStore(t *testing.T) *store {
 }
 
 func TestNilStoreIsSafe(t *testing.T) {
-	var s *store
-	if err := s.Save(initialSensorSnapshot(nil), PlugSnapshot{}); err != nil {
+	var s *Store
+	if err := s.Save(Reading{}); err != nil {
 		t.Errorf("nil store Save: %v", err)
 	}
-	if err := s.SaveSettings(Settings{DHT: 60}); err != nil {
+	if err := s.SaveSettings([]byte(`{}`)); err != nil {
 		t.Errorf("nil store SaveSettings: %v", err)
 	}
-	if got := s.LoadSettings(Settings{DHT: 60}); got.DHT != 60 {
-		t.Errorf("nil store LoadSettings = %+v", got)
+	if _, ok, err := s.LoadSettings(); err != nil || ok {
+		t.Errorf("nil store LoadSettings = %v, %v", ok, err)
 	}
 	if _, err := s.Series("temp", time.Now().Add(-time.Hour)); err != nil {
 		t.Errorf("nil store Series: %v", err)
@@ -33,20 +35,19 @@ func TestNilStoreIsSafe(t *testing.T) {
 }
 
 func TestStoreSeries(t *testing.T) {
-	soil, err := parseSoilConfig("Plant A", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := openTestStore(t)
-
-	snap := initialSensorSnapshot(soil)
-	snap.TemperatureF = 71.8
-	snap.HumidityPct = 42.5
-	snap.Lux = 900
-	snap.Channels = make([]uint16, len(as7343ChannelNames))
-	snap.Channels[0] = 612
-	snap.Soil[0].Percent = 31
-	if err := s.Save(snap, PlugSnapshot{On: true, OK: true}); err != nil {
+	reading := Reading{
+		Time:         time.Now(),
+		TemperatureF: 71.8,
+		HumidityPct:  42.5,
+		Lux:          900,
+		Channels:     make([]uint16, len(sensors.AS7343ChannelNames)),
+		Soil:         []Soil{{Name: "Plant A", Percent: 31}},
+		LightOn:      true,
+		Status:       "ok",
+	}
+	reading.Channels[0] = 612
+	if err := s.Save(reading); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +59,7 @@ func TestStoreSeries(t *testing.T) {
 		{"humidity", 42.5},
 		{"lux", 900},
 		{"light", 1},
-		{"spectrum:" + as7343ChannelNames[0], 612},
+		{"spectrum:" + sensors.AS7343ChannelNames[0], 612},
 		{"soil:Plant A", 31},
 	} {
 		points, err := s.Series(tc.metric, time.Now().Add(-time.Hour))
@@ -73,25 +74,22 @@ func TestStoreSeries(t *testing.T) {
 }
 
 func TestStoreRollsUpAndPrunes(t *testing.T) {
-	soil, err := parseSoilConfig("Plant A", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := openTestStore(t)
 
 	base := time.Now().UTC().Add(-48 * time.Hour)
 	bucket := base.Unix() - base.Unix()%hourSeconds
-	makeSnap := func(temp float64, wet float64) SensorSnapshot {
-		snap := initialSensorSnapshot(soil)
-		snap.TemperatureF = temp
-		snap.Channels = make([]uint16, len(as7343ChannelNames))
-		snap.Channels[0] = 100
-		snap.Soil[0].Percent = wet
-		return snap
+	makeReading := func(temp, wet float64, light bool) Reading {
+		return Reading{
+			TemperatureF: temp,
+			Channels:     make([]uint16, len(sensors.AS7343ChannelNames)),
+			Soil:         []Soil{{Name: "Plant A", Percent: wet}},
+			LightOn:      light,
+			Status:       "ok",
+		}
 	}
-	for i, snap := range []SensorSnapshot{makeSnap(70, 30), makeSnap(80, 50)} {
-		at := time.Unix(bucket+int64(i)*600, 0)
-		if err := s.insertReading(at, snap, PlugSnapshot{On: i == 0}); err != nil {
+	for i, reading := range []Reading{makeReading(70, 30, true), makeReading(80, 50, false)} {
+		reading.Time = time.Unix(bucket+int64(i)*600, 0)
+		if err := s.Save(reading); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -141,15 +139,21 @@ func TestStoreRollsUpAndPrunes(t *testing.T) {
 
 func TestStoreSettings(t *testing.T) {
 	s := openTestStore(t)
-	defaults := Settings{On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60}
-	if got := s.LoadSettings(defaults); got != defaults {
-		t.Errorf("unset settings = %+v, want defaults", got)
+	if _, ok, err := s.LoadSettings(); err != nil || ok {
+		t.Fatalf("empty store returned settings: ok=%v err=%v", ok, err)
 	}
-	want := Settings{Enabled: true, On: "06:00", Off: "22:00", DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120}
+	want := []byte(`{"enabled":true,"on":"06:00"}`)
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.LoadSettings(defaults); got != want {
-		t.Errorf("loaded settings = %+v, want %+v", got, want)
+	got, ok, err := s.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("saved settings were not found")
+	}
+	if string(got) != string(want) {
+		t.Errorf("settings = %s, want %s", got, want)
 	}
 }

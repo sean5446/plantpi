@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"plantpi/internal/logging"
+	"plantpi/internal/store"
 )
 
 func main() {
@@ -60,20 +61,20 @@ func main() {
 	reader := NewSensor(sampler, cfg.Soil)
 	timer := NewTimer(plugCtl)
 
-	history, err := openStore(cfg.DB)
+	history, err := store.Open(cfg.DB)
 	if err != nil {
 		log.Fatalf("history: %v", err)
 	}
 	defer history.Close()
 
-	settings := newSettingsManager(history.LoadSettings(defaultSettings(cfg)), history, reader, timer)
+	settings := newSettingsManager(loadSettings(history, defaultSettings(cfg)), history, reader, timer)
 	if err := settings.Apply(settings.Get()); err != nil {
 		log.Fatalf("settings: %v", err)
 	}
 	go reader.Run(ctx, settings.Get().intervals())
 	go timer.Run(ctx)
 	go runHistorySaver(ctx, settings, func() error {
-		return history.Save(reader.Snapshot(), plugCtl.Snapshot())
+		return history.Save(persistReading(reader.Snapshot(), plugCtl.Snapshot()))
 	})
 
 	web, err := NewServer(reader, plugCtl, timer, history, logs, settings, cfg.Demo)

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"plantpi/internal/store"
 )
 
 type metricLink struct {
@@ -91,7 +93,7 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 		Groups: s.metricGroups(),
 		Chart:  chartSVG(nil),
 	}
-	points, err := s.history.Series(metric, time.Now().Add(-rollupRetention))
+	points, err := s.history.Series(metric, time.Now().Add(-store.RollupRetention))
 	if err != nil {
 		view.Error = err.Error()
 	} else {
@@ -105,7 +107,7 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 
 // chartSVG renders a small server-side line chart; no JavaScript or plotting
 // library is needed on the Pi.
-func chartSVG(points []point) template.HTML {
+func chartSVG(points []store.Point) template.HTML {
 	const width, height, pad = 800.0, 200.0, 36.0
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %.0f %.0f" role="img" aria-label="History chart">`, width, height)

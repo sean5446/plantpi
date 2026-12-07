@@ -1,0 +1,141 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	_ "modernc.org/sqlite" // pure Go: keeps the Pi build CGO_ENABLED=0
+)
+
+const (
+	RawRetention    = 24 * time.Hour
+	RollupRetention = 365 * 24 * time.Hour
+	hourSeconds     = int64(3600)
+)
+
+// Soil is one probe reading as persisted. The JSON shape matches the
+// dashboard's SoilSnapshot so existing databases keep working.
+type Soil struct {
+	Name     string     `json:"name"`
+	Channel  int        `json:"channel"`
+	Raw      int16      `json:"raw"`
+	Voltage  float64    `json:"voltage"`
+	Percent  float64    `json:"pct"`
+	OK       bool       `json:"ok"`
+	Error    string     `json:"error,omitempty"`
+	Status   string     `json:"status"`
+	LastGood *time.Time `json:"last_good,omitempty"`
+	DryV     float64    `json:"dry_v"`
+	WetV     float64    `json:"wet_v"`
+}
+
+// Reading is one sample to persist. It is deliberately owned by this package
+// so persistence does not depend on the dashboard's snapshot types.
+type Reading struct {
+	Time         time.Time
+	TemperatureF float64
+	HumidityPct  float64
+	Lux          float64
+	WhiteCount   uint16
+	Channels     []uint16
+	Soil         []Soil
+	LightOn      bool
+	Status       string
+}
+
+// Store keeps detailed readings for a day and hourly averages for a year.
+// Complex readings (spectrum channels, per-plant probes) are JSON so new
+// channels need no migration.
+type Store struct {
+	db *sql.DB
+}
+
+func Open(path string) (*Store, error) {
+	if path == "" {
+		return nil, nil
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite writes are serialized
+	_, err = db.Exec(`
+		PRAGMA busy_timeout=5000;
+		CREATE TABLE IF NOT EXISTS readings (
+			ts INTEGER PRIMARY KEY,
+			temp_f REAL, humidity REAL, lux REAL, white INTEGER,
+			channels TEXT NOT NULL DEFAULT '[]',
+			soil TEXT NOT NULL DEFAULT '[]',
+			light_on INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL DEFAULT ''
+		);
+		CREATE TABLE IF NOT EXISTS hourly (
+			ts INTEGER PRIMARY KEY,
+			temp_f REAL, humidity REAL, lux REAL, white REAL,
+			channels TEXT NOT NULL DEFAULT '[]',
+			soil TEXT NOT NULL DEFAULT '[]',
+			light_on REAL NOT NULL DEFAULT 0,
+			samples INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE TABLE IF NOT EXISTS settings (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			value TEXT NOT NULL
+		);`)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error {
+	if s == nil {
+		return nil
+	}
+	return s.db.Close()
+}
+
+func (s *Store) Save(r Reading) error {
+	if s == nil {
+		return nil
+	}
+	if r.Time.IsZero() {
+		r.Time = time.Now()
+	}
+	if err := s.insertReading(r); err != nil {
+		return err
+	}
+	if err := s.rollupHour(r.Time.Unix() - r.Time.Unix()%hourSeconds); err != nil {
+		return err
+	}
+	return s.prune(r.Time)
+}
+
+func (s *Store) insertReading(r Reading) error {
+	if s == nil {
+		return nil
+	}
+	channels, _ := json.Marshal(r.Channels)
+	soil, _ := json.Marshal(r.Soil)
+	_, err := s.db.Exec(`INSERT INTO readings
+		(ts, temp_f, humidity, lux, white, channels, soil, light_on, status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(ts) DO UPDATE SET temp_f=excluded.temp_f, humidity=excluded.humidity,
+		lux=excluded.lux, white=excluded.white, channels=excluded.channels,
+		soil=excluded.soil, light_on=excluded.light_on, status=excluded.status`,
+		r.Time.Unix(), r.TemperatureF, r.HumidityPct, r.Lux, r.WhiteCount,
+		string(channels), string(soil), r.LightOn, r.Status)
+	return err
+}
+
+func (s *Store) prune(now time.Time) error {
+	if s == nil {
+		return nil
+	}
+	if _, err := s.db.Exec(`DELETE FROM readings WHERE ts < ?`, now.Add(-RawRetention).Unix()); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM hourly WHERE ts < ?`, now.Add(-RollupRetention).Unix())
+	return err
+}

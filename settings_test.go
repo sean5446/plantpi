@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"net/url"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"plantpi/internal/store"
 )
 
 type recordingSource struct {
@@ -46,6 +50,40 @@ func TestSettingsFromForm(t *testing.T) {
 	form.Set("dht_s", "1")
 	if _, err := settingsFromForm(form); err == nil {
 		t.Error("1-second DHT interval was accepted")
+	}
+}
+
+func TestLoadSettingsDefaults(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	defaults := Settings{On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60}
+	if got := loadSettings(s, defaults); got != defaults {
+		t.Errorf("unset settings = %+v, want defaults", got)
+	}
+
+	want := Settings{Enabled: true, On: "06:00", Off: "22:00", DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120}
+	raw, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSettings(raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadSettings(s, defaults); got != want {
+		t.Errorf("loaded settings = %+v, want %+v", got, want)
+	}
+
+	// Older databases may omit fields; those should come from the defaults.
+	if err := s.SaveSettings([]byte(`{"on":"06:00"}`)); err != nil {
+		t.Fatal(err)
+	}
+	got := loadSettings(s, defaults)
+	if got.On != "06:00" || got.Off != defaults.Off || got.DHT != defaults.DHT {
+		t.Errorf("partial settings = %+v, want on=06:00 and other fields from defaults", got)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"plantpi/internal/logging"
+	"plantpi/internal/store"
 )
 
 func testSettings(sensor *Sensor, timer *Timer) *settingsManager {
@@ -254,14 +255,14 @@ func TestHistoryPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := openStore(filepath.Join(t.TempDir(), "history.db"))
+	history, err := store.Open(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer history.Close()
 	snap := initialSensorSnapshot(soil)
 	snap.TemperatureF = 71.8
-	if err := history.Save(snap, PlugSnapshot{}); err != nil {
+	if err := history.Save(persistReading(snap, PlugSnapshot{})); err != nil {
 		t.Fatal(err)
 	}
 

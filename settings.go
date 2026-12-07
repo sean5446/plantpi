@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
 	"strconv"
 	"sync"
 	"time"
+
+	"plantpi/internal/store"
 )
 
 // Settings are the user-editable values. Flags provide first-run defaults;
@@ -102,13 +105,13 @@ func settingsFromForm(form url.Values) (Settings, error) {
 type settingsManager struct {
 	mu      sync.RWMutex
 	value   Settings
-	store   *store
+	store   *store.Store
 	sensor  *Sensor
 	timer   *Timer
 	changed chan struct{}
 }
 
-func newSettingsManager(value Settings, st *store, sensor *Sensor, timer *Timer) *settingsManager {
+func newSettingsManager(value Settings, st *store.Store, sensor *Sensor, timer *Timer) *settingsManager {
 	return &settingsManager{
 		value: value, store: st, sensor: sensor, timer: timer,
 		changed: make(chan struct{}, 1),
@@ -127,7 +130,11 @@ func (m *settingsManager) Apply(st Settings) error {
 	if err := st.Validate(); err != nil {
 		return err
 	}
-	if err := m.store.SaveSettings(st); err != nil {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	if err := m.store.SaveSettings(raw); err != nil {
 		return err
 	}
 	m.mu.Lock()

@@ -1,14 +1,16 @@
-package main
+package store
 
 import (
 	"database/sql"
 	"encoding/json"
+
+	"plantpi/internal/sensors"
 )
 
 // rollupHour recomputes the average of the current hour from raw rows. With a
 // one-minute history interval that is at most 60 small rows, so there is no
 // need for incremental counters or fragile JSON SQL.
-func (s *store) rollupHour(bucket int64) error {
+func (s *Store) rollupHour(bucket int64) error {
 	if s == nil {
 		return nil
 	}
@@ -22,7 +24,7 @@ func (s *store) rollupHour(bucket int64) error {
 	var (
 		n                                           int
 		tempSum, humSum, luxSum, whiteSum, lightSum float64
-		channelSums                                 = make([]float64, len(as7343ChannelNames))
+		channelSums                                 = make([]float64, len(sensors.AS7343ChannelNames))
 		channelN                                    int
 		soilSums                                    = map[string]float64{}
 		soilN                                       = map[string]int{}
@@ -58,7 +60,7 @@ func (s *store) rollupHour(bucket int64) error {
 				}
 			}
 		}
-		var probes []SoilSnapshot
+		var probes []Soil
 		if json.Unmarshal([]byte(soilRaw), &probes) == nil {
 			for _, probe := range probes {
 				soilSums[probe.Name] += probe.Percent
@@ -79,9 +81,9 @@ func (s *store) rollupHour(bucket int64) error {
 			avgChannels[i] = uint16(sum / float64(channelN))
 		}
 	}
-	avgSoil := make([]SoilSnapshot, 0, len(soilSums))
+	avgSoil := make([]Soil, 0, len(soilSums))
 	for name, sum := range soilSums {
-		avgSoil = append(avgSoil, SoilSnapshot{Name: name, Percent: sum / float64(soilN[name])})
+		avgSoil = append(avgSoil, Soil{Name: name, Percent: sum / float64(soilN[name])})
 	}
 	channelsJSON, _ := json.Marshal(avgChannels)
 	soilJSON, _ := json.Marshal(avgSoil)

@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"database/sql"
@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"plantpi/internal/sensors"
 )
 
-type point struct {
+type Point struct {
 	Time  time.Time
 	Value float64
 }
@@ -16,11 +18,11 @@ type point struct {
 // Series returns one metric over the retained window. Fresh data comes from
 // the raw table; anything older than a day comes from the hourly rollup.
 // Keys: temp, humidity, lux, white, light, spectrum:<channel>, soil:<probe>.
-func (s *store) Series(metric string, since time.Time) ([]point, error) {
+func (s *Store) Series(metric string, since time.Time) ([]Point, error) {
 	if s == nil {
 		return nil, nil
 	}
-	cutoff := time.Now().Add(-rawRetention)
+	cutoff := time.Now().Add(-RawRetention)
 	rawSince := since
 	if rawSince.Before(cutoff) {
 		rawSince = cutoff
@@ -39,7 +41,7 @@ func (s *store) Series(metric string, since time.Time) ([]point, error) {
 	return points, nil
 }
 
-func (s *store) seriesIn(table, metric string, since, until time.Time) ([]point, error) {
+func (s *Store) seriesIn(table, metric string, since, until time.Time) ([]Point, error) {
 	var column string
 	var extract func(string) (float64, bool)
 	switch {
@@ -75,7 +77,7 @@ func (s *store) seriesIn(table, metric string, since, until time.Time) ([]point,
 	}
 	defer rows.Close()
 
-	var points []point
+	var points []Point
 	for rows.Next() {
 		var ts int64
 		if extract != nil {
@@ -85,7 +87,7 @@ func (s *store) seriesIn(table, metric string, since, until time.Time) ([]point,
 			}
 			if raw.Valid {
 				if value, ok := extract(raw.String); ok {
-					points = append(points, point{time.Unix(ts, 0), value})
+					points = append(points, Point{time.Unix(ts, 0), value})
 				}
 			}
 			continue
@@ -95,7 +97,7 @@ func (s *store) seriesIn(table, metric string, since, until time.Time) ([]point,
 			return nil, err
 		}
 		if value.Valid {
-			points = append(points, point{time.Unix(ts, 0), value.Float64})
+			points = append(points, Point{time.Unix(ts, 0), value.Float64})
 		}
 	}
 	return points, rows.Err()
@@ -103,7 +105,7 @@ func (s *store) seriesIn(table, metric string, since, until time.Time) ([]point,
 
 func spectrumExtractor(name string) func(string) (float64, bool) {
 	index := -1
-	for i, channel := range as7343ChannelNames {
+	for i, channel := range sensors.AS7343ChannelNames {
 		if channel == name {
 			index = i
 			break
@@ -123,7 +125,7 @@ func spectrumExtractor(name string) func(string) (float64, bool) {
 
 func soilExtractor(name string) func(string) (float64, bool) {
 	return func(raw string) (float64, bool) {
-		var probes []SoilSnapshot
+		var probes []Soil
 		if json.Unmarshal([]byte(raw), &probes) != nil {
 			return 0, false
 		}

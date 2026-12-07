@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"plantpi/internal/logging"
+	"plantpi/internal/store"
 )
 
 //go:embed templates/*.html
@@ -17,7 +18,7 @@ type Server struct {
 	sensor   SensorReader
 	plug     Actuator
 	timer    *Timer
-	history  *store
+	history  *store.Store
 	logs     *logging.Buffer
 	settings *settingsManager
 	demo     bool
@@ -25,7 +26,7 @@ type Server struct {
 	tmpl     *template.Template
 }
 
-func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store, logs *logging.Buffer, settings *settingsManager, demo bool) (*Server, error) {
+func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store.Store, logs *logging.Buffer, settings *settingsManager, demo bool) (*Server, error) {
 	tmpl, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
