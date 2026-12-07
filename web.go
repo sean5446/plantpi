@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"plantpi/internal/logging"
 )
 
 //go:embed templates/*.html
@@ -21,14 +23,14 @@ type Server struct {
 	plug     Actuator
 	timer    *Timer
 	history  *store
-	logs     *logBuffer
+	logs     *logging.Buffer
 	settings *settingsManager
 	demo     bool
 	host     string
 	tmpl     *template.Template
 }
 
-func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store, logs *logBuffer, settings *settingsManager, demo bool) (*Server, error) {
+func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store, logs *logging.Buffer, settings *settingsManager, demo bool) (*Server, error) {
 	tmpl, err := template.ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err

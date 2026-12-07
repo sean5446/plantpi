@@ -1,4 +1,4 @@
-package main
+package logging
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 
 func TestRotatingLog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.log")
-	w := &rotatingLog{path: path, maxBytes: 10, keep: 2}
+	w := &RotatingLog{path: path, maxBytes: 10, keep: 2}
 	if err := w.open(); err != nil {
 		t.Fatal(err)
 	}
@@ -31,5 +31,26 @@ func TestRotatingLog(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".3"); !os.IsNotExist(err) {
 		t.Errorf("kept more than 2 backups: %v", err)
+	}
+}
+
+func TestNewRotatingLogCreatesFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.log")
+	w, err := NewRotatingLog(path, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("hello\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "hello\n" {
+		t.Errorf("file = %q, want %q", data, "hello\n")
 	}
 }

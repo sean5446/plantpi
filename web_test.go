@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"plantpi/internal/logging"
 )
 
 func testSettings(sensor *Sensor, timer *Timer) *settingsManager {
@@ -28,7 +30,7 @@ func newTestServer(t *testing.T) *Server {
 	sensor := NewSensor(NewDemoSampler(soil, true), soil)
 	sensor.SampleNow()
 	timer := NewTimer(plug)
-	server, err := NewServer(sensor, plug, timer, nil, newLogBuffer(10), testSettings(sensor, timer), true)
+	server, err := NewServer(sensor, plug, timer, nil, logging.NewBuffer(10), testSettings(sensor, timer), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +211,7 @@ func TestNavigationTabs(t *testing.T) {
 }
 
 func TestLogsPageAndTextEndpoint(t *testing.T) {
-	logs := newLogBuffer(10)
+	logs := logging.NewBuffer(10)
 	_, _ = logs.Write([]byte("first line\nsecond line\n"))
 	server, err := NewServer(nil, nil, nil, nil, logs, testSettings(nil, nil), true)
 	if err != nil {
@@ -266,7 +268,7 @@ func TestHistoryPage(t *testing.T) {
 	sensor := NewSensor(NewDemoSampler(soil, false), soil)
 	plug := NewDemoPlug()
 	timer := NewTimer(plug)
-	server, err := NewServer(sensor, plug, timer, history, newLogBuffer(10), testSettings(sensor, timer), true)
+	server, err := NewServer(sensor, plug, timer, history, logging.NewBuffer(10), testSettings(sensor, timer), true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package main
+package logging
 
 import (
 	"fmt"
@@ -6,9 +6,9 @@ import (
 	"sync"
 )
 
-// rotatingLog is a size-capped log file writer. Keeping rotation in the app
+// RotatingLog is a size-capped log file writer. Keeping rotation in the app
 // avoids a shell redirect that grows forever on a small Pi disk.
-type rotatingLog struct {
+type RotatingLog struct {
 	mu       sync.Mutex
 	path     string
 	maxBytes int64
@@ -17,15 +17,15 @@ type rotatingLog struct {
 	size     int64
 }
 
-func newRotatingLog(path string, maxMB, keep int) (*rotatingLog, error) {
-	w := &rotatingLog{path: path, maxBytes: int64(maxMB) * 1024 * 1024, keep: keep}
+func NewRotatingLog(path string, maxMB, keep int) (*RotatingLog, error) {
+	w := &RotatingLog{path: path, maxBytes: int64(maxMB) * 1024 * 1024, keep: keep}
 	if err := w.open(); err != nil {
 		return nil, err
 	}
 	return w, nil
 }
 
-func (w *rotatingLog) open() error {
+func (w *RotatingLog) open() error {
 	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -39,7 +39,7 @@ func (w *rotatingLog) open() error {
 	return nil
 }
 
-func (w *rotatingLog) Write(p []byte) (int, error) {
+func (w *RotatingLog) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.size+int64(len(p)) > w.maxBytes {
@@ -52,7 +52,7 @@ func (w *rotatingLog) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (w *rotatingLog) rotate() error {
+func (w *RotatingLog) rotate() error {
 	if err := w.file.Close(); err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func (w *rotatingLog) rotate() error {
 	return w.open()
 }
 
-func (w *rotatingLog) Close() error {
+func (w *RotatingLog) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.file == nil {

@@ -11,10 +11,12 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"plantpi/internal/logging"
 )
 
 func main() {
-	logs := newLogBuffer(1000)
+	logs := logging.NewBuffer(1000)
 	log.SetOutput(io.MultiWriter(os.Stderr, logs))
 
 	cfg, err := LoadConfig(os.Args[1:])
@@ -28,7 +30,7 @@ func main() {
 
 	writers := []io.Writer{os.Stderr, logs}
 	if cfg.LogFile != "" {
-		fileLog, err := newRotatingLog(cfg.LogFile, cfg.LogMaxMB, cfg.LogKeep)
+		fileLog, err := logging.NewRotatingLog(cfg.LogFile, cfg.LogMaxMB, cfg.LogKeep)
 		if err != nil {
 			log.Fatalf("log file: %v", err)
 		}
