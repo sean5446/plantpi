@@ -4,20 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Config · plantpi</title>
+  <link rel="stylesheet" href="{{asset "app.css"}}">
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { max-width: 700px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
-    h2 { margin-top: 0; }
-    .muted { opacity: .7; font-size: .9rem; }
-    .small { font-size: .78rem; }
-    .card { border: 1px solid #8886; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
-    label { display: block; margin: .6rem 0; }
-    input[type=time], input[type=number] { font-size: 1rem; padding: .3rem; }
-    input[type=number] { width: 7rem; }
-    button { font-size: .95rem; padding: .45rem .8rem; margin: .6rem 0; cursor: pointer; }
-    .error { color: #c62828; }
-    .message { color: #2e7d32; }
-    code { font-size: .9em; }
+    /* The shell stays 900px wide like every other tab so the layout does not
+       jump; the form itself is what wants a short measure. */
+    .card form, .card > p { max-width: 42rem; }
+    button { margin: .6rem 0; }
   </style>
   {{template "navstyles" .}}
 </head>

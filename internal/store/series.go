@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +18,8 @@ type Point struct {
 
 // Series returns one metric over the retained window. Fresh data comes from
 // the raw table; anything older than a day comes from the hourly rollup.
-// Keys: temp, humidity, lux, white, light, spectrum:<channel>, soil:<probe>.
+// Keys: temp, humidity, lux, white, light, spectrum:<channel>, soil:#<input>
+// and the legacy soil:<probe name>.
 func (s *Store) Series(metric string, since time.Time) ([]Point, error) {
 	series, err := s.SeriesBatch([]string{metric}, since)
 	if err != nil {
@@ -67,11 +69,12 @@ const (
 )
 
 type metricSpec struct {
-	metric string
-	kind   metricKind
-	column string
-	index  int
-	probe  string
+	metric    string
+	kind      metricKind
+	column    string
+	index     int
+	probe     string
+	byChannel bool
 }
 
 func metricSpecs(metrics []string) ([]metricSpec, error) {
@@ -113,6 +116,15 @@ func metricSpecFor(metric string) (metricSpec, error) {
 		return metricSpec{}, fmt.Errorf("unknown spectrum channel %q", name)
 	}
 	if name, ok := strings.CutPrefix(metric, "soil:"); ok {
+		// "#0".."#3" address the ADS1115 input, so renaming a probe keeps its
+		// history. A bare name still works for links saved before that change.
+		if digits, isChannel := strings.CutPrefix(name, "#"); isChannel {
+			channel, err := strconv.Atoi(digits)
+			if err != nil || channel < 0 {
+				return metricSpec{}, fmt.Errorf("bad soil input %q", name)
+			}
+			return metricSpec{metric: metric, kind: metricSoil, column: "soil", index: channel, byChannel: true}, nil
+		}
 		return metricSpec{metric: metric, kind: metricSoil, column: "soil", probe: name}, nil
 	}
 	return metricSpec{}, fmt.Errorf("unknown metric %q", metric)
@@ -208,7 +220,7 @@ func (s *Store) scanSeries(table string, specs []metricSpec, since, until time.T
 					soilParsed = true
 				}
 				for _, probe := range probes {
-					if probe.Name == spec.probe {
+					if (spec.byChannel && probe.Channel == spec.index) || (!spec.byChannel && probe.Name == spec.probe) {
 						series[spec.metric] = append(series[spec.metric], Point{Time: when, Value: probe.Percent})
 						break
 					}

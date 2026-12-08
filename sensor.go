@@ -10,17 +10,34 @@ const (
 	statusOK           = "ok"
 	statusWarning      = "warning"
 	statusDisconnected = "disconnected"
+	// statusConnecting covers the first seconds after start, while discovery
+	// is still running. It is not a fault, so it raises no warning.
+	statusConnecting = "connecting"
 )
+
+// sensorSettleWindow is how long after startup a sensor that has not produced
+// a reading yet is called "connecting" rather than "disconnected". Sampling is
+// sequential and the slowest default interval is five minutes, but every
+// device is read once on the first cycle, so a couple of minutes covers a slow
+// or retrying first read without hiding genuinely absent hardware for long.
+const sensorSettleWindow = 2 * time.Minute
 
 // toF converts the sensor's native Celsius reading for the dashboard and JSON.
 func toF(c float64) float64 { return c*9/5 + 32 }
 
-func statusFor(ok bool, lastGood *time.Time) string {
+// statusFor turns one device's flags into its reported status. settling says
+// the process started recently enough that "no reading yet" is more likely to
+// mean "not read yet" than "not there", which keeps a restart from painting
+// the dashboard red before the first sampling cycle has finished.
+func statusFor(ok bool, lastGood *time.Time, settling bool) string {
 	if ok {
 		return statusOK
 	}
 	if lastGood != nil {
 		return statusWarning
+	}
+	if settling {
+		return statusConnecting
 	}
 	return statusDisconnected
 }

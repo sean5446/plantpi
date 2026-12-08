@@ -6,7 +6,8 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
   (`-dht dht11` selects a DHT11 instead),
 - reads a **VEML7700** lux sensor, an **AS7343** 14-channel spectral sensor, and up
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
-- controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
+- controls a **smart plug** (WeMo by SSDP discovery or host/IP, or a Tasmota
+  plug by host) through a small driver interface,
 - serves a dashboard with manual overrides, a config page for the daily light
   window and sampling intervals, and composite history charts,
 - exposes `GET /status` (current state as JSON), `GET /logs` (HTML log viewer),
@@ -41,8 +42,15 @@ works if your probe reads *lower* when wet — just put the smaller voltage in `
 Raw ADC counts and voltage are reported in `/status` alongside the percentage.
 
 Each sensor (including the plug) has an explicit status: **ok**, **warning** (last
-read failed but a previous good reading exists), or **disconnected** (never read
-successfully). Warnings and disconnects appear as colored badges and in a banner at
+read failed but a previous good reading exists), **connecting** (started
+recently and not read successfully yet), or **disconnected** (never read
+successfully). **connecting** is not a fault and raises no warning: a restart
+would otherwise report every device as disconnected before the first sampling
+cycle finished. Sensors settle on a two-minute window from startup; the plug
+settles on its first couple of discovery attempts, since discovery gives it a
+clear per-attempt signal. The overall `status` is `ok` when everything reads,
+`connecting` while nothing has failed yet, `warning` when something still
+reads, and `disconnected` only when nothing does. Warnings and disconnects appear as colored badges and in a banner at
 the top of the dashboard.
 
 Enable I²C on the Pi before running:
@@ -70,7 +78,14 @@ make build
 Copy it over and run it by hand:
 
 ```sh
-make deploy                 # scp to queso@zero.local:~/plantpi
+make deploy                 # build, scp to queso@zero.local, restart the service
+```
+
+`deploy` copies alongside the running binary and renames over it (a direct scp
+fails with `ETXTBSY` while the old one is executing), then restarts the user
+service. To run it by hand instead:
+
+```sh
 ssh queso@zero.local
 ./plantpi -addr :8080
 ```
@@ -79,8 +94,9 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 
 ```text
 -addr      listen address (default :8080)
--plug      WeMo friendly name (default "WeMo Switch")
--plug-host use this host/IP instead of SSDP discovery
+-plug      plug name: a WeMo friendly name to discover, or a label
+-plug-kind wemo (default) or tasmota
+-plug-host plug host/IP; required for every kind except wemo
 -pin       DHT data pin name (default GPIO4)
 -dht       dht12 (default) or dht11
 -i2c       I2C bus name/number (default: first available, usually /dev/i2c-1)
@@ -136,10 +152,28 @@ is still just one `go.mod`, and they are imported as `plantpi/internal/...`.
 | `internal/store` | SQLite persistence: raw readings, hourly rollups, settings blob, history queries |
 | `internal/logging` | in-memory log tail for `/logs` and the size-capped `plantpi.log` writer |
 
+### Adding a smart plug
+
+`PlugDriver` in `plug.go` is the whole seam: `Kind`, `Open`, `State`, `Set`.
+Retrying, locking, the connecting/warning/disconnected status and the snapshot
+the dashboard and `/status` read are shared by `PlugController`, so a new brand
+is one file plus a line in `plugKinds` and `newPlugDriver`. `plug_wemo.go`
+(SSDP discovery) and `plug_tasmota.go` (plain HTTP) are the two worked
+examples, and `demoPlugDriver` in `demo.go` is the no-hardware one.
+
+A plug that has never answered reports **connecting** rather than
+disconnected for its first couple of attempts: discovery takes seconds and
+often misses just after boot, and calling it disconnected immediately made the
+dashboard look broken for the first minute of every restart.
+
 HTML templates stay in `templates/` and are embedded into the binary with
 `//go:embed`. Browser assets live in `static/` and are embedded the same way;
 `static/chart.umd.min.js` is a vendored Chart.js build (MIT), so the Pi needs no
-CDN or JavaScript build step.
+CDN or JavaScript build step. `static/app.css` is the shared shell for every
+page, so the tabs keep identical metrics and do not shift as you switch between
+them. Assets are served with a long `max-age` and referenced through the
+`asset` template function, which appends a fingerprint of the embedded files so
+an upgraded Pi never hands a browser yesterday's cached JavaScript.
 
 Two boundaries are deliberate:
 

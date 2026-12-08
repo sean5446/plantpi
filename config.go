@@ -16,6 +16,7 @@ import (
 type Config struct {
 	Addr             string
 	Plug             string
+	PlugKind         string
 	PlugHost         string
 	Pin              string
 	DHTType          string
@@ -39,6 +40,7 @@ type Config struct {
 type configFlags struct {
 	addr          *string
 	plug          *string
+	plugKind      *string
 	plugHost      *string
 	pin           *string
 	dhtType       *string
@@ -68,8 +70,9 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 
 	f := &configFlags{}
 	f.addr = fs.String("addr", ":8080", "HTTP listen address (host:port)")
-	f.plug = fs.String("plug", "WeMo Switch", "WeMo friendly name to discover")
-	f.plugHost = fs.String("plug-host", "", "use this WeMo host/IP instead of SSDP discovery")
+	f.plug = fs.String("plug", "WeMo Switch", "plug name: a WeMo friendly name to discover, or a label for other kinds")
+	f.plugKind = fs.String("plug-kind", "wemo", "smart plug type: "+strings.Join(plugKinds, " or "))
+	f.plugHost = fs.String("plug-host", "", "plug host/IP (required for every kind except wemo, which can discover by name)")
 	f.pin = fs.String("pin", "GPIO4", "DHT data GPIO name (physical pin 7 on a 40-pin Pi)")
 	f.dhtType = fs.String("dht", "dht12", "DHT sensor type: dht12 or dht11")
 	f.i2cBus = fs.String("i2c", "", "I2C bus name or number (empty = first available, usually /dev/i2c-1)")
@@ -111,7 +114,7 @@ Flags accept either -name or --name. Durations use Go syntax, e.g. 30s, 5m, 1h.
 		{"General", []string{"addr", "demo", "demo-faults"}},
 		{"Sensors", []string{"pin", "dht", "i2c", "adc-addr"}},
 		{"Soil probes", []string{"soil-names", "soil-dry", "soil-wet"}},
-		{"Grow light", []string{"plug", "plug-host"}},
+		{"Grow light", []string{"plug", "plug-kind", "plug-host"}},
 		{"Sampling intervals", []string{"dht-interval", "light-interval", "spectrum-interval", "soil-interval", "history-interval"}},
 		{"Storage and logging", []string{"db", "log-file", "log-max-mb", "log-keep"}},
 	}
@@ -169,6 +172,14 @@ func LoadConfig(args []string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("bad soil config: %w", err)
 	}
+	plugKind := strings.ToLower(strings.TrimSpace(*f.plugKind))
+	if !validPlugKind(plugKind) {
+		return Config{}, fmt.Errorf("bad -plug-kind %q (use %s)", *f.plugKind, strings.Join(plugKinds, " or "))
+	}
+	if plugKind != "wemo" && strings.TrimSpace(*f.plugHost) == "" {
+		return Config{}, fmt.Errorf("-plug-kind %s needs -plug-host", plugKind)
+	}
+
 	kind := strings.ToLower(strings.TrimSpace(*f.dhtType))
 	if kind != "dht12" && kind != "dht11" {
 		return Config{}, fmt.Errorf("bad -dht %q (use dht12 or dht11)", *f.dhtType)
@@ -180,6 +191,7 @@ func LoadConfig(args []string) (Config, error) {
 	cfg := Config{
 		Addr:             *f.addr,
 		Plug:             *f.plug,
+		PlugKind:         plugKind,
 		PlugHost:         *f.plugHost,
 		Pin:              *f.pin,
 		DHTType:          kind,

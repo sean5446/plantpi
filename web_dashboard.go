@@ -39,14 +39,18 @@ var spectrumColors = map[string]struct {
 }
 
 type pageView struct {
-	Active          string
-	Now             string
-	Demo            bool
-	Warnings        []string
-	Sensor          SensorSnapshot
-	Plug            PlugSnapshot
-	Mode            string
-	Desired         string
+	Active   string
+	Now      string
+	Demo     bool
+	Warnings []string
+	Sensor   SensorSnapshot
+	Plug     PlugSnapshot
+	Mode     string
+	Desired  string
+	// DesiredDiffers is true when the schedule wants a state the plug is not
+	// in yet. Showing "desired" always just repeated the ON/OFF pill; showing
+	// it only on a mismatch is the case worth reading.
+	DesiredDiffers  bool
 	Next            string
 	LastEvent       string
 	Bands           []spectrumBandView
@@ -72,17 +76,23 @@ func (s *Server) view(r *http.Request) pageView {
 
 	view.Warnings = buildWarnings(sensorSnap, plugSnap)
 
+	// desiredOn is nil when nothing is driving the light, which is different
+	// from wanting it off.
+	var desiredOn *bool
 	switch {
 	case timerSnap.Manual != nil:
 		view.Mode = "manual override"
-		view.Desired = onOff(*timerSnap.Manual)
+		desiredOn = timerSnap.Manual
 	case timerSnap.Enabled:
 		view.Mode = "schedule"
-		if timerSnap.Desired != nil {
-			view.Desired = onOff(*timerSnap.Desired)
-		}
+		desiredOn = timerSnap.Desired
 	default:
 		view.Mode = "idle (use the manual buttons)"
+	}
+	if desiredOn != nil {
+		view.Desired = onOff(*desiredOn)
+		view.DesiredDiffers = plugSnap.OK && *desiredOn != plugSnap.On
+	} else {
 		view.Desired = "—"
 	}
 

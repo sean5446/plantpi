@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -29,10 +30,10 @@ type historyRange struct {
 // keep a year under a few hundred points instead of tens of thousands.
 var historyRanges = []historyRange{
 	{"24h", "24 hours", 24 * time.Hour, time.Minute},
-	{"7d", "Week", 7 * 24 * time.Hour, time.Hour},
-	{"30d", "Month", 30 * 24 * time.Hour, time.Hour},
-	{"90d", "3 months", 90 * 24 * time.Hour, 6 * time.Hour},
-	{"1y", "Year", 365 * 24 * time.Hour, 24 * time.Hour},
+	{"7d", "7 days", 7 * 24 * time.Hour, time.Hour},
+	{"30d", "30 days", 30 * 24 * time.Hour, time.Hour},
+	{"90d", "90 days", 90 * 24 * time.Hour, 6 * time.Hour},
+	{"1y", "1 year", 365 * 24 * time.Hour, 24 * time.Hour},
 }
 
 var historyViews = []historyLink{
@@ -226,7 +227,7 @@ func (s *Server) historySeries(view string) ([]historySeries, error) {
 		defs := make([]historySeries, 0, len(probes))
 		for i, probe := range probes {
 			defs = append(defs, historySeries{
-				Metric: "soil:" + probe.Name, Label: probe.Name, Unit: "%",
+				Metric: "soil:#" + strconv.Itoa(probe.Channel), Label: probe.Name, Unit: "%",
 				Color: seriesColors[i%len(seriesColors)], Axis: "y", Decimals: 1,
 			})
 		}
@@ -280,16 +281,14 @@ func (s *Server) historyChart(defs []historySeries, rng historyRange) (chartPayl
 	hasData := false
 	for _, def := range defs {
 		var data []*float64
-		var rawPoints []store.Point
+		rawPoints := points[def.Metric]
 		if def.Band != nil {
-			data = bandBuckets(points, *def.Band, start, stepSec, buckets)
+			rawPoints = bandPoints(points, *def.Band)
+		}
+		if def.OnOff {
+			data = bucketPointsLast(rawPoints, start, stepSec, buckets)
 		} else {
-			rawPoints = points[def.Metric]
-			if def.OnOff {
-				data = bucketPointsLast(rawPoints, start, stepSec, buckets)
-			} else {
-				data = bucketPoints(rawPoints, start, stepSec, buckets)
-			}
+			data = bucketPoints(rawPoints, start, stepSec, buckets)
 		}
 		for _, value := range data {
 			if value != nil {
@@ -371,95 +370,74 @@ func bucketPointsLast(points []store.Point, start, stepSec int64, buckets int) [
 	return out
 }
 
-// bandBuckets averages the channels in a band for each time bucket. Averaging
-// per reading keeps the counts comparable across ranges: a one-day bucket and a
-// one-hour bucket both show the band's typical counts, not a total that grows
-// with the bucket size.
-func bandBuckets(points map[string][]store.Point, band spectralBand, start, stepSec int64, buckets int) []*float64 {
-	sums := make([]float64, buckets)
-	samples := make([]int, buckets)
+// bandPoints collapses a band's channels into one series: each stored reading
+// contributes the sum of that band's channels at that moment. The result is an
+// ordinary point series, so bands bucket and summarize exactly like every other
+// metric instead of having their own path.
+func bandPoints(points map[string][]store.Point, band spectralBand) []store.Point {
+	sums := map[int64]float64{}
 	for _, name := range band.Channels {
-		seen := make([]int, buckets)
 		for _, point := range points["spectrum:"+name] {
-			index := int((point.Time.Unix() - start) / stepSec)
-			if index < 0 || index >= buckets {
-				continue
-			}
-			sums[index] += point.Value
-			seen[index]++
-		}
-		for i, count := range seen {
-			if count > samples[i] {
-				samples[i] = count
-			}
+			sums[point.Time.Unix()] += point.Value
 		}
 	}
-	out := make([]*float64, buckets)
-	for i := range out {
-		if samples[i] > 0 {
-			value := sums[i] / float64(samples[i])
-			out[i] = &value
-		}
+	if len(sums) == 0 {
+		return nil
 	}
+	out := make([]store.Point, 0, len(sums))
+	for unix, value := range sums {
+		out = append(out, store.Point{Time: time.Unix(unix, 0), Value: value})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Time.Before(out[j].Time) })
 	return out
 }
 
+// buildStats summarizes one series. Latest, min and max come from the stored
+// readings so they are true extremes, while avg comes from the bucketed grid so
+// it is time-weighted and not skewed by stretches that were sampled more often
+// (raw rows for the last day, hourly rollups before that). Every view uses this
+// one definition, so a column means the same thing on every chart.
 func buildStats(def historySeries, points []store.Point, buckets []*float64) seriesStats {
 	stats := seriesStats{Label: def.Label, Color: def.Color}
-	var values []float64
+
+	var bucketed []float64
 	for _, value := range buckets {
 		if value != nil {
-			values = append(values, *value)
+			bucketed = append(bucketed, *value)
 		}
+	}
+	if len(points) == 0 || len(bucketed) == 0 {
+		stats.Latest, stats.Min, stats.Max, stats.Avg = "\u2014", "\u2014", "\u2014", "\u2014"
+		return stats
 	}
 
-	switch {
-	case len(values) == 0:
-		stats.Latest, stats.Min, stats.Max, stats.Avg = "—", "—", "—", "—"
-	case def.Band != nil, len(points) == 0:
-		lo, hi := values[0], values[0]
-		var sum float64
-		for _, value := range values {
-			if value < lo {
-				lo = value
-			}
-			if value > hi {
-				hi = value
-			}
-			sum += value
+	lo, hi := points[0].Value, points[0].Value
+	for _, point := range points {
+		if point.Value < lo {
+			lo = point.Value
 		}
-		stats.Latest = formatStat(values[len(values)-1], def)
-		stats.Min = formatStat(lo, def)
-		stats.Max = formatStat(hi, def)
-		stats.Avg = formatStat(sum/float64(len(values)), def)
-	default:
-		lo, hi := points[0].Value, points[0].Value
-		for _, point := range points {
-			if point.Value < lo {
-				lo = point.Value
-			}
-			if point.Value > hi {
-				hi = point.Value
-			}
-		}
-		avg := 0.0
-		for _, value := range values {
-			avg += value
-		}
-		avg /= float64(len(values))
-		stats.Latest = formatStat(points[len(points)-1].Value, def)
-		stats.Min = formatStat(lo, def)
-		stats.Max = formatStat(hi, def)
-		if def.OnOff {
-			on := 0.0
-			for _, point := range points {
-				on += point.Value
-			}
-			stats.Avg = fmt.Sprintf("%.0f%% on", on/float64(len(points))*100)
-		} else {
-			stats.Avg = formatStat(avg, def)
+		if point.Value > hi {
+			hi = point.Value
 		}
 	}
+	stats.Latest = formatStat(points[len(points)-1].Value, def)
+	stats.Min = formatStat(lo, def)
+	stats.Max = formatStat(hi, def)
+
+	if def.OnOff {
+		var on float64
+		for _, point := range points {
+			on += point.Value
+		}
+		stats.Avg = fmt.Sprintf("%.0f%% on", on/float64(len(points))*100)
+		return stats
+	}
+
+	var sum float64
+	for _, value := range bucketed {
+		sum += value
+	}
+	stats.Avg = formatStat(sum/float64(len(bucketed)), def)
 	return stats
 }
 

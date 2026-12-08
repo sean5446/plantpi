@@ -1,12 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 )
 
 func addWarning(warnings *[]string, name, status, detail string) {
-	if status == "" || status == statusOK {
+	if status == "" || status == statusOK || status == statusConnecting {
 		return
 	}
 	message := name + ": " + status
@@ -25,6 +26,11 @@ func buildWarnings(sensorSnap SensorSnapshot, plugSnap PlugSnapshot) []string {
 	addWarning(&warnings, "Light spectrum", sensorSnap.ASStatus, sensorSnap.ASError)
 	for _, soil := range sensorSnap.Soil {
 		addWarning(&warnings, soil.Name, soil.Status, soil.Error)
+		if soil.Pegged {
+			warnings = append(warnings, fmt.Sprintf(
+				"%s: reading %.2f V is outside its %.2f \u2192 %.2f V calibration, so the percentage is pinned at %.0f %% \u2014 recalibrate the probe",
+				soil.Name, soil.Voltage, soil.DryV, soil.WetV, soil.Percent))
+		}
 	}
 	addWarning(&warnings, "Grow light", plugSnap.Status, plugSnap.Error)
 	return warnings
@@ -69,37 +75,52 @@ func buildSpectrum(snap SensorSnapshot) (bands []spectrumBand) {
 	return bands
 }
 
-// connectionView is the dashboard-friendly wording for a sensor status. The
-// JSON status strings ("ok", "warning", "disconnected") describe the sensor
-// link, not the plant, so the page says that explicitly instead of showing a
-// green "ok" that looks like a plant-health verdict.
+// connectionView is one sensor's link state, rendered as a bare colored dot.
+// The dot carries no visible text: the device name and its state live in the
+// tooltip and the accessible label, so a healthy dashboard is not a wall of
+// the word "Connected". The JSON status strings ("ok", "warning",
+// "disconnected") describe the sensor link, not the plant.
 type connectionView struct {
 	Class string
 	Glyph string
-	Label string
-	Title string
+	Label string // "VEML7700 — connected", used as tooltip and aria-label
 }
 
-func connectionBadge(status string) connectionView {
+// statePhrase is how one status reads to a person, in lower case so it can be
+// appended to a device name.
+func statePhrase(status string) (class, glyph, phrase string) {
 	switch status {
 	case statusOK:
-		return connectionView{"connected", "●", "Connected", "Sensor is connected and responding"}
+		return "connected", "\u25cf", "connected"
+	case statusConnecting:
+		return "connecting", "\u25cc", "connecting\u2026"
 	case statusWarning:
-		return connectionView{"warning", "◐", "Stale", "Sensor is not responding; showing its last reading"}
+		return "warning", "\u25d0", "not responding, showing its last reading"
 	default:
-		return connectionView{"disconnected", "○", "Disconnected", "No reading from this sensor"}
+		return "disconnected", "\u25cb", "disconnected"
 	}
 }
 
+// connectionBadge labels the dot with the device it belongs to, so hovering a
+// reading says exactly which piece of hardware is behind it.
+func connectionBadge(device, status string) connectionView {
+	class, glyph, phrase := statePhrase(status)
+	return connectionView{Class: class, Glyph: glyph, Label: device + " \u2014 " + phrase}
+}
+
+// connectionSummary is the whole-rack dot next to the Sensors heading.
 func connectionSummary(status string) connectionView {
+	class, glyph, _ := statePhrase(status)
+	var label string
 	switch status {
 	case statusOK:
-		return connectionView{"connected", "●", "All connected", "Every sensor is connected and responding"}
+		label = "Every sensor is connected"
 	case statusWarning:
-		return connectionView{"warning", "◐", "Partially connected", "At least one sensor is not responding; see the highlighted readings"}
+		label = "At least one sensor is not responding"
 	default:
-		return connectionView{"disconnected", "○", "Disconnected", "No sensors are responding"}
+		label = "No sensors are responding"
 	}
+	return connectionView{Class: class, Glyph: glyph, Label: label}
 }
 
 func worstStatus(states ...string) string {

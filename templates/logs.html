@@ -4,18 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Logs · plantpi</title>
+  <link rel="stylesheet" href="{{asset "app.css"}}">
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
-    h1 { margin-bottom: .2rem; }
-    .muted { opacity: .7; font-size: .9rem; }
-    .small { font-size: .78rem; }
-    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0 1rem; font-size: .9rem; }
+    .toolbar { margin: .8rem 0 1rem; font-size: .9rem; gap: .6rem; }
     .toolbar input[type=number] { width: 5.5rem; font-size: .9rem; padding: .25rem; }
-    .toolbar button { font-size: .9rem; padding: .35rem .7rem; cursor: pointer; }
+    .toolbar button { font-size: .9rem; padding: .35rem .7rem; }
     .toolbar a { text-decoration: none; }
-    pre { background: #8882; border-radius: 8px; padding: 1rem; overflow: auto; font-size: .8rem; line-height: 1.35; max-height: 70vh; white-space: pre-wrap; word-break: break-word; }
-    code { font-size: .9em; }
+    pre { background: var(--faint); border-radius: 8px; padding: 1rem; overflow: auto; font-size: .8rem; line-height: 1.35; max-height: 70vh; white-space: pre-wrap; word-break: break-word; }
   </style>
   {{template "navstyles" .}}
 </head>

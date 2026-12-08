@@ -95,6 +95,21 @@ func moisturePercent(voltage, dryV, wetV float64) float64 {
 	return percent
 }
 
+// calibrationTolerance is how far past the dry or wet voltage a reading may
+// drift before it is called out. A couple of percent absorbs ordinary noise at
+// the ends of the range without hiding a probe that is genuinely off-scale.
+const calibrationTolerance = 2.0
+
+// outsideCalibration reports whether a voltage sits beyond the probe's
+// calibrated span, which means moisturePercent clamped it to 0 or 100.
+func outsideCalibration(voltage, dryV, wetV float64) bool {
+	if wetV == dryV {
+		return false
+	}
+	percent := (voltage - dryV) / (wetV - dryV) * 100
+	return percent < -calibrationTolerance || percent > 100+calibrationTolerance
+}
+
 func soilMoisturePercent(voltage float64) float64 {
 	return moisturePercent(voltage, 0, 3)
 }

@@ -4,67 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>plantpi</title>
+  <link rel="stylesheet" href="{{asset "app.css"}}">
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
-    h1 { margin-bottom: 0.2rem; }
-    h2 { margin-top: 0; }
-    h3 { font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin: 1.1rem 0 .4rem; }
-    .muted { opacity: .7; font-size: .9rem; }
-    .small { font-size: .78rem; }
-    a { color: inherit; }
-    .metric a { text-decoration: none; }
-    .card { border: 1px solid #8886; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; }
-    .metric { background: #8882; border-radius: 8px; padding: .7rem; }
-    .metric .label { font-size: .8rem; opacity: .75; }
-    .metric .value { font-size: 1.4rem; font-weight: 600; }
-    .pill { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-weight: 600; font-size: .78rem; text-transform: capitalize; }
-    .pill.state-on { background: #2e7d32; color: white; }
-    .pill.state-off { background: #616161; color: white; }
-    .conn { display: inline-flex; align-items: baseline; gap: .32rem; font-size: .76rem; font-weight: 600; white-space: nowrap; }
-    .conn .dot { font-size: .85em; line-height: 1; }
-    .conn.connected { color: #2e7d32; }
-    .conn.warning { color: #a15c00; }
-    .conn.disconnected { color: #c62828; }
-    @media (prefers-color-scheme: dark) {
-      .conn.connected { color: #66bb6a; }
-      .conn.warning { color: #ffb74d; }
-      .conn.disconnected { color: #ef5350; }
-    }
-    .banner { border-radius: 8px; padding: .7rem .9rem; margin: .8rem 0; }
-    .banner.demo { background: #1565c0; color: white; }
-    .banner.warn { background: #f9a825; color: #222; font-size: 1rem; }
-    .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; }
-    .banner.warn summary { opacity: 1; cursor: pointer; }
-    .banner.warn[open] summary { margin-bottom: .3rem; }
-    label { display: block; margin: .6rem 0; }
-    input[type=time] { font-size: 1rem; padding: .3rem; }
-    button { font-size: .95rem; padding: .45rem .8rem; margin: .2rem .3rem .2rem 0; cursor: pointer; }
-    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-    th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid #8884; vertical-align: top; }
-    th { font-size: .78rem; text-transform: uppercase; opacity: .7; }
     .plants .metric .value { font-size: 1.1rem; }
-
     .spectrum { display: flex; align-items: flex-end; gap: 4px; height: 180px; border-bottom: 2px solid #8888; padding: .4rem .2rem 0; }
     .band { flex: 1 1 0; min-width: 22px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
     .bar-wrap { width: 100%; height: 145px; display: flex; align-items: flex-end; }
     .bar { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; }
     .band-label { font-size: .68rem; margin-top: .35rem; opacity: .8; text-align: center; }
+    .band-label a { text-decoration: none; }
+    .band-label a:hover { text-decoration: underline; }
     .band-tag { font-size: .62rem; margin-top: .15rem; opacity: .65; text-align: center; line-height: 1.25; }
-    .hint { cursor: help; opacity: .6; font-size: .8em; font-weight: 400; }
+    .hint { opacity: .75; font-size: 1.05rem; font-weight: 400; vertical-align: middle; }
     .raw-spectrum { display: flex; align-items: flex-end; gap: 3px; height: 110px; border-bottom: 1px solid #8886; padding: .35rem .1rem 0; }
     .raw-band { flex: 1 1 0; min-width: 14px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
     .raw-bar-wrap { width: 100%; height: 82px; display: flex; align-items: flex-end; }
     .raw-bar { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; }
     .raw-band.nir .raw-bar { opacity: .45; background-image: repeating-linear-gradient(45deg, transparent, transparent 3px, #0006 3px, #0006 6px); }
     .raw-label { font-size: .58rem; margin-top: .2rem; opacity: .65; text-align: center; }
-    details { margin-top: .7rem; font-size: .85rem; }
-    summary { cursor: pointer; opacity: .8; }
-
-    .error { color: #c62828; }
-    .message { color: #2e7d32; }
-    code { font-size: .9em; }
+    .section-note { margin: .5rem 0 0; }
+    .pegged { color: #a15c00; font-weight: 700; margin-left: .2rem; }
+    @media (prefers-color-scheme: dark) { .pegged { color: #ffb74d; } }
+    /* One row: state, what the schedule is doing, and the controls. The card
+       used to stack five separate lines for the same information. */
+    .light-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+    .light-state .pill { font-size: .85rem; padding: .25rem .7rem; }
+    .light-detail { flex: 1 1 14rem; min-width: 0; }
+    .light-detail .muted { font-size: .85rem; }
+    .light-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; }
+    .light-actions button { margin: 0; font-size: .85rem; padding: .35rem .7rem; }
+    @media (max-width: 640px) {
+      .spectrum { height: 150px; }
+      .bar-wrap { height: 115px; }
+      .band { min-width: 0; }
+      .band-label { font-size: .62rem; }
+      .band-tag { font-size: .56rem; }
+      .raw-spectrum { height: 90px; }
+      .raw-bar-wrap { height: 64px; }
+      .raw-band { min-width: 8px; }
+      .raw-label { font-size: .5rem; }
+      .light-actions { width: 100%; }
+      .light-actions button { flex: 1 1 auto; }
+    }
   </style>
   {{template "navstyles" .}}
 </head>
@@ -89,23 +70,50 @@
     <h3>Light</h3>
     <div class="grid">
       <div class="metric">
-        <div class="label">What you see &middot; light level {{template "connView" (conn .Sensor.VEMLStatus)}}</div>
+        <div class="label">Brightness {{template "connView" (conn "VEML7700" .Sensor.VEMLStatus)}}</div>
         <div class="value"><a href="/history?metric=lux">{{if .Sensor.VEMLOK}}{{printf "%.1f" .Sensor.Lux}} lux{{else}}&mdash;{{end}}</a></div>
       </div>
       <div class="metric">
-        <div class="label">What plants get &middot; spectrum {{template "connView" (conn .Sensor.ASStatus)}}</div>
-        <div class="value"><a href="/history?view=spectrum">{{if .Sensor.ASOK}}{{len .Bands}} bands{{else}}&mdash;{{end}}</a></div>
+        <div class="label">Unfiltered light {{template "connView" (conn "VEML7700" .Sensor.VEMLStatus)}}</div>
+        <div class="value"><a href="/history?metric=white">{{if .Sensor.VEMLOK}}{{.Sensor.WhiteCount}} counts{{else}}&mdash;{{end}}</a></div>
       </div>
     </div>
+
+    <h3>Spectrum {{template "connView" (conn "AS7343" .Sensor.ASStatus)}}{{if .Sensor.ASOK}} <span class="hint tip tip-wide" data-tip="{{.SpectrumSummary.Note}}" tabindex="0" role="img" aria-label="{{.SpectrumSummary.Note}}">&#9432;</span>{{end}}</h3>
+    {{if .Sensor.ASOK}}
+      <div class="spectrum">
+        {{range .Bands}}
+        <div class="band tip" data-tip="{{.Label}} · {{.Range}} · {{printf "%.0f" .Value}} counts ({{printf "%.0f%%" .Share}} of measured light)">
+          <div class="bar-wrap"><div class="bar" style="height:{{printf "%.1f" .Percent}}%;background:{{.Color}};"></div></div>
+          <div class="band-label"><a href="/history?view=spectrum">{{.Label}}</a></div>
+          <div class="band-tag">{{.Role}}{{if ne .Human "visible"}}<br>{{.Human}}{{end}}</div>
+        </div>
+        {{end}}
+      </div>
+      <p class="muted small section-note">{{printf "%.0f%%" .SpectrumSummary.PARShare}} of the measured light is in the photosynthesis range (400&ndash;700 nm).</p>
+      <details>
+        <summary>Raw spectral channels</summary>
+        <div class="raw-spectrum" title="Raw AS7343 channels by wavelength. Hover a bar for counts.">
+          {{range .RawBands}}
+          <div class="raw-band tip{{if not .Visible}} nir{{end}}" data-tip="{{.Name}} · {{.Wavelength}} nm · {{.Value}} counts">
+            <div class="raw-bar-wrap"><div class="raw-bar" style="height:{{printf "%.1f" .Percent}}%;background:{{.Color}};"></div></div>
+            <div class="raw-label">{{.Wavelength}}</div>
+          </div>
+          {{end}}
+        </div>
+      </details>
+    {{else}}
+      <p class="muted">Unavailable: {{.Sensor.ASError}}</p>
+    {{end}}
 
     <h3>Climate</h3>
     <div class="grid">
       <div class="metric">
-        <div class="label">Air temperature {{template "connView" (conn .Sensor.DHTStatus)}}</div>
+        <div class="label">Air temperature {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
         <div class="value"><a href="/history?metric=temp">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureF}} &deg;F{{else}}&mdash;{{end}}</a></div>
       </div>
       <div class="metric">
-        <div class="label">Humidity</div>
+        <div class="label">Humidity {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
         <div class="value"><a href="/history?metric=humidity">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</a></div>
       </div>
     </div>
@@ -114,13 +122,14 @@
     <div class="grid plants">
       {{range .Sensor.Soil}}
       <div class="metric">
-        <div class="label"><a href="/history?metric=soil:{{.Name}}">{{.Name}}</a></div>
-        <div class="value">{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}} {{template "connView" (conn .Status)}}</div>
+        <div class="label"><a href="/history?view=moisture">{{.Name}}</a></div>
+        <div class="value">{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}} {{template "connView" (conn (printf "%s · ADS1115 AIN%d" .Name .Channel) .Status)}}{{if .Pegged}}<span class="pegged tip tip-wide" data-tip="{{printf "%.2f V is outside this probe\u2019s %.2f → %.2f V calibration, so the percentage is pinned. Recalibrate it on the config page." .Voltage .DryV .WetV}}">&#9888;</span>{{end}}</div>
       </div>
       {{end}}
     </div>
     <details>
       <summary>Probe details (voltage, raw, calibration)</summary>
+      <div class="scroll-x">
       <table>
         <thead><tr><th>Plant</th><th>Input</th><th>Voltage</th><th>Raw</th><th>Moisture</th><th>Calibration (dry &rarr; wet)</th><th>Status</th></tr></thead>
         <tbody>
@@ -130,66 +139,39 @@
             <td>{{.Channel}}</td>
             <td>{{printf "%.2f" .Voltage}} V</td>
             <td>{{.Raw}}</td>
-            <td>{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}}</td>
+            <td>{{if .OK}}{{printf "%.1f" .Percent}} %{{else}}&mdash;{{end}}{{if .Pegged}}<span class="pegged tip tip-wide" data-tip="{{printf "%.2f V is outside this probe\u2019s %.2f → %.2f V calibration, so the percentage is pinned. Recalibrate it on the config page." .Voltage .DryV .WetV}}">&#9888;</span>{{end}}</td>
             <td>{{printf "%.2f" .DryV}} &rarr; {{printf "%.2f" .WetV}} V</td>
             <td>
-              {{template "connView" (conn .Status)}}
+              {{template "connView" (conn (printf "%s · ADS1115 AIN%d" .Name .Channel) .Status)}}
               {{if .Error}}<div class="muted small">{{.Error}}</div>{{end}}
             </td>
           </tr>
           {{end}}
         </tbody>
       </table>
+      </div>
     </details>
 
     {{if .Sensor.AgeSeconds}}<p class="muted">Last complete cycle: {{.Sensor.AgeSeconds}}s ago</p>{{end}}
   </div>
 
   <div class="card">
-    <h2>Light spectrum {{template "connView" (conn .Sensor.ASStatus)}}{{if .Sensor.ASOK}} <span class="hint" title="{{.SpectrumSummary.Note}}">ⓘ</span>{{end}}</h2>
-    {{if .Sensor.ASOK}}
-      <div class="spectrum" title="{{.SpectrumSummary.Note}}">
-        {{range .Bands}}
-        <div class="band" title="{{.Label}} · {{.Range}} · {{printf "%.0f" .Value}} counts ({{printf "%.0f%%" .Share}} of measured light)">
-          <div class="bar-wrap"><div class="bar" style="height:{{printf "%.1f" .Percent}}%;background:{{.Color}};"></div></div>
-          <div class="band-label"><a href="/history?view=spectrum">{{.Label}}</a></div>
-          <div class="band-tag">{{.Human}}<br>{{.Role}}</div>
-        </div>
-        {{end}}
+    <h2>Grow light {{template "connView" (conn .Plug.Label .Plug.Status)}}</h2>
+    <div class="light-row">
+      <div class="light-state">
+        <a href="/history?view=grow-light"><span class="pill {{if .Plug.On}}state-on{{else}}state-off{{end}}">{{if .Plug.On}}ON{{else}}OFF{{end}}</span></a>
       </div>
-      <details>
-        <summary>Raw spectral channels and broadband total</summary>
-        <div class="raw-spectrum" title="Raw AS7343 channels by wavelength. Hover a bar for counts.">
-          {{range .RawBands}}
-          <div class="raw-band{{if not .Visible}} nir{{end}}" title="{{.Name}} · {{.Wavelength}} nm · {{.Value}} counts">
-            <div class="raw-bar-wrap"><div class="raw-bar" style="height:{{printf "%.1f" .Percent}}%;background:{{.Color}};"></div></div>
-            <div class="raw-label">{{.Wavelength}}</div>
-          </div>
-          {{end}}
-        </div>
-        <p class="muted small">Unfiltered light (broadband): {{.Sensor.WhiteCount}} counts &middot; <a href="/history?metric=white">history</a></p>
-      </details>
-    {{else}}
-      <p class="muted">Unavailable: {{.Sensor.ASError}}</p>
-    {{end}}
-  </div>
-
-  <div class="card">
-    <h2>Grow light</h2>
-    <p>
-      <a href="/history?metric=light"><span class="pill {{if .Plug.On}}state-on{{else}}state-off{{end}}">{{if .Plug.On}}ON{{else}}OFF{{end}}</span></a>
-      {{if not .Plug.OK}}{{template "connView" (conn .Plug.Status)}} <span class="muted small">{{.Plug.Error}}</span>{{end}}
-    </p>
-    <p class="muted">Mode: {{.Mode}} &middot; Desired: {{.Desired}}{{if .Next}} &middot; Next: {{.Next}}{{end}}</p>
-    {{if .LastEvent}}<p class="muted">Last action: {{.LastEvent}}</p>{{end}}
-
-    <p class="muted small">Daily window and sampling intervals are on the <a href="/config">config page</a>.</p>
-
-    <form method="post" action="/light">
-      <button name="action" value="on">Force on</button>
-      <button name="action" value="off">Force off</button>
-      <button name="action" value="resume">Resume schedule</button>
-    </form>
+      <div class="light-detail">
+        <div>{{.Mode}}{{if .DesiredDiffers}} &middot; switching to {{.Desired}}{{end}}{{if .Next}} &middot; next {{.Next}}{{end}}</div>
+        {{if .Plug.Error}}<div class="muted small">{{.Plug.Error}}</div>
+        {{else if .LastEvent}}<div class="muted small">{{.LastEvent}}</div>{{end}}
+      </div>
+      <form method="post" action="/light" class="light-actions">
+        <button name="action" value="on">Force on</button>
+        <button name="action" value="off">Force off</button>
+        <button name="action" value="resume">Resume schedule</button>
+      </form>
+    </div>
   </div>
 
   {{template "debug" .}}

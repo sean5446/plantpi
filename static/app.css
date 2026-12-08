@@ -1,0 +1,127 @@
+/* Shared shell for every plantpi page.
+   One stylesheet instead of a copy per template, so the tabs keep identical
+   metrics: the pages used to disagree about body width (700px on config,
+   900px elsewhere), which made the layout jump when you switched tabs. */
+
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --line: #8886;
+  --faint: #8882;
+  --accent: #2e7d32;
+}
+
+/* Reserve the scrollbar on every page, short or long. Without this a page
+   that does not scroll is centred a scrollbar-width further right than one
+   that does, and the whole layout shifts as you move between tabs. */
+html { scrollbar-gutter: stable; }
+
+body {
+  max-width: 900px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  line-height: 1.45;
+}
+
+h1 { margin: 0 0 .2rem; font-size: 1.9rem; line-height: 1.15; }
+h2 { margin-top: 0; font-size: 1.15rem; }
+h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin: 1.4rem 0 .5rem; }
+h3:first-of-type { margin-top: .6rem; }
+
+a { color: inherit; }
+code { font-size: .9em; }
+.muted { opacity: .7; font-size: .9rem; }
+.small { font-size: .78rem; }
+.error { color: #c62828; }
+.message { color: var(--accent); }
+
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; }
+.metric { background: var(--faint); border-radius: 8px; padding: .7rem; }
+.metric a { text-decoration: none; }
+.metric .label { font-size: .8rem; opacity: .75; }
+.metric .value { font-size: 1.4rem; font-weight: 600; }
+
+.pill { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-weight: 600; font-size: .78rem; text-transform: capitalize; }
+.pill.state-on { background: var(--accent); color: white; }
+.pill.state-off { background: #616161; color: white; }
+
+/* Sensor link state: a bare dot, named by its tooltip. */
+.conn { display: inline-flex; align-items: center; font-size: .72rem; line-height: 1; vertical-align: middle; margin-left: .15rem; }
+.conn .dot { line-height: 1; }
+.conn.connected { color: #2e7d32; }
+.conn.warning { color: #a15c00; }
+.conn.disconnected { color: #c62828; }
+.conn.connecting { color: #5c6bc0; }
+@media (prefers-color-scheme: dark) {
+  .conn.connected { color: #66bb6a; }
+  .conn.warning { color: #ffb74d; }
+  .conn.disconnected { color: #ef5350; }
+  .conn.connecting { color: #9fa8da; }
+}
+
+/* Instant tooltip. The browser's own title popup waits about a second and
+   paints a "?" cursor first, which made every dot feel like a quiz. */
+.tip { position: relative; }
+.tip::after {
+  content: attr(data-tip);
+  position: absolute; left: 50%; bottom: calc(100% + .4rem); transform: translateX(-50%);
+  background: #1e1e1e; color: #fff; padding: .35rem .55rem; border-radius: 6px;
+  font-size: .72rem; font-weight: 400; line-height: 1.35; letter-spacing: 0;
+  text-transform: none; white-space: nowrap; box-shadow: 0 2px 8px #0005;
+  opacity: 0; pointer-events: none; transition: opacity .09s ease-out; z-index: 5;
+}
+.tip:hover::after, .tip:focus-visible::after { opacity: 1; }
+.tip-wide::after { white-space: normal; width: 21rem; text-align: left; }
+
+.banner { border-radius: 8px; padding: .7rem .9rem; margin: .8rem 0; }
+.banner.demo { background: #1565c0; color: white; }
+.banner.warn { background: #f9a825; color: #222; font-size: 1rem; }
+.banner ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+.banner.warn summary { opacity: 1; cursor: pointer; }
+.banner.warn[open] summary { margin-bottom: .3rem; }
+
+label { display: block; margin: .6rem 0; }
+input[type=time], input[type=number] { font-size: 1rem; padding: .3rem; }
+input[type=number] { width: 7rem; }
+button { font-size: .95rem; padding: .45rem .8rem; margin: .2rem .3rem .2rem 0; cursor: pointer; }
+
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid #8884; vertical-align: top; }
+th { font-size: .78rem; text-transform: uppercase; opacity: .7; }
+/* Tables are the one thing that cannot reflow below about 380px. */
+.scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+details { margin-top: .7rem; font-size: .85rem; }
+summary { cursor: pointer; opacity: .8; }
+
+/* Pill rows used to pick a chart view or range. */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .5rem 0; }
+.links { display: flex; flex-wrap: wrap; gap: .4rem; }
+.links a { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: .85rem; opacity: .85; }
+.links a:hover { opacity: 1; background: var(--faint); }
+/* Deliberately not the nav tabs' green: these pick what is on the chart, not
+   which page you are on, and the two should not look alike. */
+.links a.active { background: #8883; border-color: #888b; opacity: 1; font-weight: 600; }
+
+@media (max-width: 640px) {
+  body { margin: 1rem auto; }
+  /* Fit all four tabs on one row at phone width. More specific than the rule
+     in nav.html so it wins regardless of which stylesheet loads last. */
+  nav.tabs { gap: .15rem; }
+  nav.tabs a { padding: .45rem .55rem; font-size: .92rem; }
+  h1 { font-size: 1.5rem; }
+  .card { padding: .8rem .9rem; border-radius: 8px; }
+  .grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
+  .metric .value { font-size: 1.2rem; }
+  /* A tooltip anchored to a dot near the edge would overflow the viewport. */
+  .tip::after { left: 0; transform: none; max-width: calc(100vw - 3rem); white-space: normal; }
+  .tip-wide::after { width: auto; max-width: calc(100vw - 3rem); }
+}
+
+@media (max-width: 480px) {
+  /* Five band captions cannot share 375px without colliding. The bars keep
+     their names; the plant-role captions live on in each bar's tooltip. */
+  .band-tag { display: none; }
+}

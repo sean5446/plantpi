@@ -15,7 +15,7 @@ build:
 # entry without touching the running inode.
 deploy: build
 	scp $(BINARY) $(PI_HOST):~/plantpi.new
-	ssh $(PI_HOST) 'chmod +x ~/plantpi.new && mv ~/plantpi.new ~/plantpi'
+	ssh $(PI_HOST) 'chmod +x ~/plantpi.new && mv ~/plantpi.new ~/plantpi && systemctl --user restart plantpi'
 
 run:
 	go run .

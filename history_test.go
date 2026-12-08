@@ -145,7 +145,7 @@ func TestBucketPointsLast(t *testing.T) {
 	}
 }
 
-func TestBandBucketsAveragesChannels(t *testing.T) {
+func TestBandPointsSumChannelsPerReading(t *testing.T) {
 	base := time.Unix(1_700_000_000, 0)
 	band := spectralBands[0] // Blue has four channels
 	points := map[string][]store.Point{
@@ -154,7 +154,19 @@ func TestBandBucketsAveragesChannels(t *testing.T) {
 		"spectrum:" + band.Channels[2]: {{Time: base, Value: 25}, {Time: base.Add(time.Minute), Value: 50}},
 		"spectrum:" + band.Channels[3]: {{Time: base, Value: 10}, {Time: base.Add(time.Minute), Value: 20}},
 	}
-	buckets := bandBuckets(points, band, base.Unix(), 60, 3)
+	raw := bandPoints(points, band)
+	if len(raw) != 2 {
+		t.Fatalf("got %d band points, want 2", len(raw))
+	}
+	if raw[0].Value != 185 || raw[1].Value != 370 {
+		t.Errorf("band points = %v, want 185 then 370", raw)
+	}
+	if !raw[0].Time.Before(raw[1].Time) {
+		t.Error("band points are not in time order")
+	}
+
+	// Bucketing a band is now the same code path as any other series.
+	buckets := bucketPoints(raw, base.Unix(), 60, 3)
 	if buckets[0] == nil || *buckets[0] != 185 {
 		t.Errorf("band bucket 0 = %v, want 185", buckets[0])
 	}
@@ -170,7 +182,9 @@ func TestBuildStatsForBand(t *testing.T) {
 	def := historySeries{Label: "Blue", Unit: "counts", Decimals: 0, Band: &spectralBands[0]}
 	values := []float64{100, 300}
 	buckets := []*float64{&values[0], &values[1]}
-	stats := buildStats(def, nil, buckets)
+	now := time.Now()
+	points := []store.Point{{Time: now, Value: 100}, {Time: now.Add(time.Minute), Value: 300}}
+	stats := buildStats(def, points, buckets)
 	if stats.Latest != "300 counts" || stats.Min != "100 counts" || stats.Max != "300 counts" || stats.Avg != "200 counts" {
 		t.Errorf("band stats = %+v", stats)
 	}

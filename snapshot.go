@@ -15,6 +15,10 @@ type SoilSnapshot struct {
 	LastGood *time.Time `json:"last_good,omitempty"`
 	DryV     float64    `json:"dry_v"`
 	WetV     float64    `json:"wet_v"`
+	// Pegged marks a reading that fell outside the calibrated dry..wet span
+	// and was clamped to 0 or 100 %. Without it a mis-calibrated probe looks
+	// like a perfectly healthy 100 %.
+	Pegged bool `json:"pegged,omitempty"`
 }
 
 // SensorSnapshot is a point-in-time copy of all sensor readings. Page requests
@@ -51,6 +55,10 @@ type SensorSnapshot struct {
 	OK         bool       `json:"ok"`
 	Status     string     `json:"status"`
 
+	// startedAt is when sampling began. It separates "has not been read yet"
+	// from "is not responding" for the first couple of minutes after a restart.
+	startedAt time.Time `json:"-"`
+
 	dhtLastGood  *time.Time `json:"-"`
 	vemlLastGood *time.Time `json:"-"`
 	asLastGood   *time.Time `json:"-"`
@@ -58,6 +66,7 @@ type SensorSnapshot struct {
 
 func initialSensorSnapshot(soil []SoilConfig) SensorSnapshot {
 	snap := SensorSnapshot{
+		startedAt:     time.Now(),
 		DHTError:      "waiting for first reading",
 		VEMLError:     "waiting for first reading",
 		ASError:       "waiting for first reading",
@@ -79,11 +88,15 @@ func initialSensorSnapshot(soil []SoilConfig) SensorSnapshot {
 // finalizeSensorSnapshot derives all warning/disconnected states from the
 // individual OK flags and their last good timestamps.
 func finalizeSensorSnapshot(snap *SensorSnapshot) {
-	snap.DHTStatus = statusFor(snap.DHTOK, snap.dhtLastGood)
-	snap.VEMLStatus = statusFor(snap.VEMLOK, snap.vemlLastGood)
-	snap.ASStatus = statusFor(snap.ASOK, snap.asLastGood)
+	settling := !snap.startedAt.IsZero() && time.Since(snap.startedAt) < sensorSettleWindow
+
+	snap.DHTStatus = statusFor(snap.DHTOK, snap.dhtLastGood, settling)
+	snap.VEMLStatus = statusFor(snap.VEMLOK, snap.vemlLastGood, settling)
+	snap.ASStatus = statusFor(snap.ASOK, snap.asLastGood, settling)
 	for i := range snap.Soil {
-		snap.Soil[i].Status = statusFor(snap.Soil[i].OK, snap.Soil[i].LastGood)
+		probe := &snap.Soil[i]
+		probe.Status = statusFor(probe.OK, probe.LastGood, settling)
+		probe.Pegged = probe.OK && outsideCalibration(probe.Voltage, probe.DryV, probe.WetV)
 	}
 
 	if len(snap.Soil) > 0 {
@@ -95,22 +108,34 @@ func finalizeSensorSnapshot(snap *SensorSnapshot) {
 		snap.MoistureError = first.Error
 	}
 
-	allOK := snap.DHTOK && snap.VEMLOK && snap.ASOK
-	for _, reading := range snap.Soil {
-		allOK = allOK && reading.OK
-	}
-	snap.OK = allOK
-	if allOK {
-		snap.Status = statusOK
-		return
-	}
+	statuses := []string{snap.DHTStatus, snap.VEMLStatus, snap.ASStatus}
+	snap.OK = snap.DHTOK && snap.VEMLOK && snap.ASOK
 	anyOK := snap.DHTOK || snap.VEMLOK || snap.ASOK
-	for _, reading := range snap.Soil {
-		anyOK = anyOK || reading.OK
+	for _, probe := range snap.Soil {
+		statuses = append(statuses, probe.Status)
+		snap.OK = snap.OK && probe.OK
+		anyOK = anyOK || probe.OK
 	}
-	if anyOK {
+
+	// A device that is merely still being read is not a fault, so a snapshot
+	// where nothing has failed yet reports "connecting" rather than the
+	// "disconnected" a fresh start used to show.
+	anyFault := false
+	for _, status := range statuses {
+		if status == statusWarning || status == statusDisconnected {
+			anyFault = true
+			break
+		}
+	}
+
+	switch {
+	case snap.OK:
+		snap.Status = statusOK
+	case !anyFault:
+		snap.Status = statusConnecting
+	case anyOK:
 		snap.Status = statusWarning
-		return
+	default:
+		snap.Status = statusDisconnected
 	}
-	snap.Status = statusDisconnected
 }

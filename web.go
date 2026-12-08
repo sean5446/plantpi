@@ -1,8 +1,11 @@
 package main
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +19,33 @@ var templateFS embed.FS
 
 //go:embed static/*
 var staticFS embed.FS
+
+// staticVersion fingerprints the embedded browser assets. They are served with
+// a long max-age, so without a changing URL an upgraded Pi would keep handing
+// browsers the previous day's cached JavaScript.
+var staticVersion = fingerprintStatic()
+
+func fingerprintStatic() string {
+	sum := sha256.New()
+	entries, err := fs.ReadDir(staticFS, "static")
+	if err != nil {
+		return "dev"
+	}
+	for _, entry := range entries {
+		body, err := staticFS.ReadFile("static/" + entry.Name())
+		if err != nil {
+			continue
+		}
+		sum.Write([]byte(entry.Name()))
+		sum.Write(body)
+	}
+	return hex.EncodeToString(sum.Sum(nil))[:10]
+}
+
+// assetURL is the cache-busting URL for one embedded static file.
+func assetURL(name string) string {
+	return "/static/" + name + "?v=" + staticVersion
+}
 
 type Server struct {
 	sensor   SensorReader
@@ -33,6 +63,7 @@ func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store.
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"conn":        connectionBadge,
 		"connSummary": connectionSummary,
+		"asset":       assetURL,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err

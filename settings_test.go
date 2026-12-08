@@ -90,7 +90,7 @@ func TestLoadSettingsDefaults(t *testing.T) {
 func TestSettingsApply(t *testing.T) {
 	src := &recordingSource{}
 	sensor := NewSensor(src, nil)
-	plug := NewDemoPlug()
+	plug := NewPlugController(NewDemoPlugDriver(), "Demo WeMo Switch")
 	timer := NewTimer(plug)
 	settings := newSettingsManager(Settings{
 		On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60,

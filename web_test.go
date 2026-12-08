@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func newTestServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plug := NewDemoPlug()
+	plug := NewPlugController(NewDemoPlugDriver(), "Demo WeMo Switch")
 	sensor := NewSensor(NewDemoSampler(soil, true), soil)
 	sensor.SampleNow()
 	timer := NewTimer(plug)
@@ -44,24 +45,24 @@ func TestConnectionBadgeWording(t *testing.T) {
 		class  string
 		label  string
 	}{
-		{statusOK, "connected", "Connected"},
-		{statusWarning, "warning", "Stale"},
-		{statusDisconnected, "disconnected", "Disconnected"},
-		{"", "disconnected", "Disconnected"},
+		{statusOK, "connected", "VEML7700 \u2014 connected"},
+		{statusWarning, "warning", "VEML7700 \u2014 not responding, showing its last reading"},
+		{statusDisconnected, "disconnected", "VEML7700 \u2014 disconnected"},
+		{"", "disconnected", "VEML7700 \u2014 disconnected"},
 	}
 	for _, tc := range cases {
-		got := connectionBadge(tc.status)
+		got := connectionBadge("VEML7700", tc.status)
 		if got.Class != tc.class || got.Label != tc.label || got.Glyph == "" {
 			t.Errorf("connectionBadge(%q) = %+v", tc.status, got)
 		}
 	}
-	if got := connectionSummary(statusOK); got.Label != "All connected" {
+	if got := connectionSummary(statusOK); got.Label != "Every sensor is connected" {
 		t.Errorf("ok summary = %+v", got)
 	}
-	if got := connectionSummary(statusWarning); got.Label != "Partially connected" {
+	if got := connectionSummary(statusWarning); got.Label != "At least one sensor is not responding" {
 		t.Errorf("warning summary = %+v", got)
 	}
-	if got := connectionSummary(statusDisconnected); got.Label != "Disconnected" {
+	if got := connectionSummary(statusDisconnected); got.Label != "No sensors are responding" {
 		t.Errorf("disconnected summary = %+v", got)
 	}
 }
@@ -141,14 +142,16 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	}
 	body := recorder.Body.String()
 	for _, want := range []string{
-		"Light spectrum", "Grow light", "class=\"band", "Needs attention",
+		"<h3>Spectrum ", "Grow light", "class=\"band", "Needs attention",
 		`<details class="banner warn">`, "2 issues</summary>",
 		"style=\"height:", "background:",
 		"class=\"raw-spectrum\"", "class=\"raw-band", "nm ·",
 		"<h3>Light</h3>", "<h3>Climate</h3>", "<h3>Moisture</h3>",
 		"Plant A", "Plant D", "Probe details",
 		"<h1>plantpi</h1>", "Debug endpoints",
-		"<h2>Sensors ", "Partially connected", "Connected", "Stale", "Disconnected",
+		"<h2>Sensors ", "At least one sensor is not responding",
+		"VEML7700 \u2014 connected", "Air sensor \u2014 connected",
+		"ADS1115 AIN2 \u2014 disconnected",
 		"●", "◐", "○",
 	} {
 		if !strings.Contains(body, want) {
@@ -158,10 +161,13 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	if strings.Contains(body, ">ok<") || strings.Contains(body, "Conditions") {
 		t.Error("dashboard still shows raw sensor status as a condition")
 	}
+	if strings.Contains(body, ">Connected<") || strings.Contains(body, "What plants get") {
+		t.Error("dashboard still repeats the status word next to every dot")
+	}
 	if strings.Contains(body, "Powered through") {
 		t.Error("dashboard still shows the underlying plug device")
 	}
-	for _, want := range []string{"/history?metric=temp", "/history?metric=soil:Plant%20A", "/logs", "/config"} {
+	for _, want := range []string{"/history?metric=temp", "/history?view=moisture", "/logs", "/config"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing link %q", want)
 		}
@@ -312,7 +318,7 @@ func TestHistoryPage(t *testing.T) {
 	}
 
 	sensor := NewSensor(NewDemoSampler(soil, false), soil)
-	plug := NewDemoPlug()
+	plug := NewPlugController(NewDemoPlugDriver(), "Demo WeMo Switch")
 	timer := NewTimer(plug)
 	server, err := NewServer(sensor, plug, timer, history, logging.NewBuffer(10), testSettings(sensor, timer), true)
 	if err != nil {
@@ -329,8 +335,8 @@ func TestHistoryPage(t *testing.T) {
 		`/static/chart.umd.min.js`, `/static/history-chart.js`,
 		`"label":"Temperature"`, `"label":"Humidity"`,
 		`"unit":"°F"`, `"unit":"%"`,
-		"Summary", "Latest", "Min", "Max", "Avg",
-		`class="active"`, "Time range", "24 hours",
+		"summary", "Latest", "Min", "Max", "Avg",
+		`class="active"`, "Range", "24 hours",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("history page missing %q", want)
@@ -362,7 +368,7 @@ func TestHistoryPageSpectrumAndRanges(t *testing.T) {
 	}
 
 	sensor := NewSensor(NewDemoSampler(soil, false), soil)
-	plug := NewDemoPlug()
+	plug := NewPlugController(NewDemoPlugDriver(), "Demo WeMo Switch")
 	timer := NewTimer(plug)
 	server, err := NewServer(sensor, plug, timer, history, logging.NewBuffer(10), testSettings(sensor, timer), true)
 	if err != nil {
@@ -376,7 +382,7 @@ func TestHistoryPageSpectrumAndRanges(t *testing.T) {
 	body := recorder.Body.String()
 	for _, want := range []string{
 		"Spectrum history", `"label":"Blue"`, `"label":"Far-red"`,
-		`"range":"7d"`, `>Week</a>`, `class="active"`,
+		`"range":"7d"`, `>7 days</a>`, `class="active"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("spectrum history missing %q", want)
@@ -400,5 +406,38 @@ func TestStaticChartAssets(t *testing.T) {
 		if recorder.Body.Len() == 0 {
 			t.Errorf("GET %s returned an empty body", path)
 		}
+	}
+}
+
+// "switching to" should only appear when something is actually driving the
+// light, and only while the plug has not caught up yet.
+func TestGrowLightDesiredOnlyShownOnMismatch(t *testing.T) {
+	server := newTestServer(t)
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := recorder.Body.String()
+	if strings.Contains(body, "switching to —") {
+		t.Error("an idle schedule should not claim to be switching to a placeholder")
+	}
+
+	// Force the light on: the plug has not been asked yet, so the dashboard
+	// should say where it is heading.
+	value := true
+	server.timer.SetManual(&value)
+	recorder = httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	body = recorder.Body.String()
+	if !strings.Contains(body, "manual override") {
+		t.Error("dashboard should report the manual override")
+	}
+
+	// Once the plug matches, the extra wording goes away again.
+	if err := server.plug.Set(context.Background(), true); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	recorder = httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	if strings.Contains(recorder.Body.String(), "switching to") {
+		t.Error("no mismatch left, so nothing should be switching")
 	}
 }

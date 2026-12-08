@@ -1,1 +1,1 @@
-{{define "connView"}}{{with .}}<span class="conn {{.Class}}" title="{{.Title}}"><span class="dot" aria-hidden="true">{{.Glyph}}</span>{{.Label}}</span>{{end}}{{end}}
+{{define "connView"}}{{with .}}<span class="conn tip {{.Class}}" data-tip="{{.Label}}" role="img" aria-label="{{.Label}}"><span class="dot" aria-hidden="true">{{.Glyph}}</span></span>{{end}}{{end}}

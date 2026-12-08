@@ -91,6 +91,12 @@ func (d *demoSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKi
 	if kinds&sampleSoil == 0 {
 		return
 	}
+	if d.faults != nil {
+		// The demo faults exist to show what a broken probe looks like, so
+		// skip the startup grace that would otherwise report them as still
+		// connecting for the first couple of minutes.
+		snap.startedAt = time.Time{}
+	}
 	for i, config := range d.soil {
 		if i >= len(snap.Soil) {
 			break
@@ -114,39 +120,31 @@ func (d *demoSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKi
 	}
 }
 
-// DemoPlug mirrors the WeMo controller without sending any network traffic.
-type DemoPlug struct {
-	mu   sync.RWMutex
-	snap PlugSnapshot
+// demoPlugDriver stands in for a real plug without sending network traffic.
+// It goes through PlugController like every other driver, so demo mode
+// exercises the same retry and status code the hardware path uses.
+type demoPlugDriver struct {
+	mu sync.RWMutex
+	on bool
 }
 
-func NewDemoPlug() *DemoPlug {
-	return &DemoPlug{
-		snap: PlugSnapshot{Name: "Demo WeMo Switch", OK: true, On: false},
-	}
+func NewDemoPlugDriver() *demoPlugDriver { return &demoPlugDriver{} }
+
+func (d *demoPlugDriver) Kind() string { return "demo" }
+
+func (d *demoPlugDriver) Open(context.Context) (string, error) {
+	return "Demo WeMo Switch", nil
 }
 
-func (p *DemoPlug) Connect(context.Context) {}
-
-func (p *DemoPlug) State(context.Context) (bool, error) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return p.snap.On, nil
+func (d *demoPlugDriver) State(context.Context) (bool, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.on, nil
 }
 
-func (p *DemoPlug) Set(_ context.Context, on bool) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.snap.On = on
-	now := time.Now()
-	p.snap.LastAction = &now
+func (d *demoPlugDriver) Set(_ context.Context, on bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.on = on
 	return nil
-}
-
-func (p *DemoPlug) Snapshot() PlugSnapshot {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	snap := p.snap
-	snap.Status = statusOK
-	return snap
 }

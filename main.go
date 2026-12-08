@@ -48,11 +48,15 @@ func main() {
 
 	if cfg.Demo {
 		sampler = NewDemoSampler(cfg.Soil, cfg.DemoFaults)
-		plugCtl = NewDemoPlug()
+		plugCtl = NewPlugController(NewDemoPlugDriver(), "Demo WeMo Switch")
 		log.Printf("demo mode: simulated sensors and plug; no hardware or network calls")
 	} else {
 		sampler = newRealSampler(cfg)
-		realPlug := NewPlugController(cfg.Plug, cfg.PlugHost)
+		driver, err := newPlugDriver(cfg.PlugKind, cfg.Plug, cfg.PlugHost)
+		if err != nil {
+			log.Fatal(err)
+		}
+		realPlug := NewPlugController(driver, cfg.Plug)
 		go realPlug.Connect(ctx)
 		plugCtl = realPlug
 	}

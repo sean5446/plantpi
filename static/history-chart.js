@@ -29,12 +29,19 @@
     return series.unit === '%' ? '%' : ' ' + series.unit;
   }
 
+  // A phone has room for about a third of the label a laptop does, so the
+  // longer two-part formats are dropped rather than left to overlap.
+  const narrow = window.innerWidth < 640;
+
   function tickLabel(ms) {
     const date = new Date(Number(ms));
     switch (payload.range) {
       case '24h':
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       case '7d':
+        if (narrow) {
+          return date.toLocaleDateString([], { weekday: 'short' });
+        }
         return date.toLocaleDateString([], { weekday: 'short' }) + ' ' +
           date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       case '30d':
@@ -56,7 +63,8 @@
   const scales = {
     x: {
       ticks: {
-        maxTicksLimit: 8,
+        // Eight date labels run into each other on a phone.
+        maxTicksLimit: narrow ? 5 : 8,
         maxRotation: 0,
         minRotation: 0,
         autoSkip: true,
@@ -117,9 +125,9 @@
       animation: false,
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: {
-          labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 },
-        },
+        // The server-rendered summary table below the chart already lists
+        // every series with its color swatch, so a legend here says it twice.
+        legend: { display: false },
         tooltip: {
           callbacks: {
             title: function (items) {
