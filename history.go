@@ -1,152 +1,482 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"plantpi/internal/store"
 )
 
-type metricLink struct {
+type historyLink struct {
 	Key   string
 	Label string
 }
 
-type metricGroup struct {
-	Name    string
-	Metrics []metricLink
+type historyRange struct {
+	Key   string
+	Label string
+	Dur   time.Duration
+	Step  time.Duration
 }
 
-type historyView struct {
-	Active string
-	Now    string
-	Metric string
+// historyRanges control both the query window and the payload size. Buckets
+// keep a year under a few hundred points instead of tens of thousands.
+var historyRanges = []historyRange{
+	{"24h", "24 hours", 24 * time.Hour, time.Minute},
+	{"7d", "Week", 7 * 24 * time.Hour, time.Hour},
+	{"30d", "Month", 30 * 24 * time.Hour, time.Hour},
+	{"90d", "3 months", 90 * 24 * time.Hour, 6 * time.Hour},
+	{"1y", "Year", 365 * 24 * time.Hour, 24 * time.Hour},
+}
+
+var historyViews = []historyLink{
+	{"climate", "Climate"},
+	{"light", "Light"},
+	{"spectrum", "Spectrum"},
+	{"moisture", "Moisture"},
+	{"grow-light", "Grow light"},
+}
+
+var seriesColors = []string{
+	"#1565c0", "#2e7d32", "#ef6c00", "#6a1b9a", "#00838f", "#c62828", "#4e342e",
+}
+
+type historySeries struct {
+	Metric   string
+	Band     *spectralBand
+	Label    string
+	Unit     string
+	Color    string
+	Axis     string
+	Step     bool
+	OnOff    bool
+	Decimals int
+}
+
+type historyPageView struct {
+	Active     string
+	Now        string
+	View       string
+	Title      string
+	Range      string
+	RangeLabel string
+	Views      []historyLink
+	Ranges     []historyLink
+	Stats      []seriesStats
+	ChartJSON  template.JS
+	HasData    bool
+	Error      string
+}
+
+type seriesStats struct {
 	Label  string
-	Unit   string
-	Range  string
-	Groups []metricGroup
-	Chart  template.HTML
-	Error  string
+	Color  string
+	Latest string
+	Min    string
+	Max    string
+	Avg    string
 }
 
-func metricInfo(metric string) (label, unit string) {
-	switch metric {
-	case "temp":
-		return "Temperature", "°F"
-	case "humidity":
-		return "Humidity", "%"
-	case "lux":
-		return "Light level", "lux"
-	case "white":
-		return "Unfiltered light", "counts"
-	case "light":
-		return "Grow light", "1 = on"
-	}
-	if strings.HasPrefix(metric, "spectrum:") {
-		return strings.TrimPrefix(metric, "spectrum:"), "counts"
-	}
-	if strings.HasPrefix(metric, "soil:") {
-		return strings.TrimPrefix(metric, "soil:") + " moisture", "%"
-	}
-	return metric, ""
+type chartSeries struct {
+	Label    string     `json:"label"`
+	Unit     string     `json:"unit"`
+	Color    string     `json:"color"`
+	Axis     string     `json:"axis,omitempty"`
+	Step     bool       `json:"step,omitempty"`
+	OnOff    bool       `json:"onoff,omitempty"`
+	Decimals int        `json:"decimals"`
+	Data     []*float64 `json:"data"`
 }
 
-// metricGroups mirrors the dashboard's Light / Climate / Moisture grouping so
-// the history picker is easy to scan.
-func (s *Server) metricGroups() []metricGroup {
-	light := []metricLink{
-		{"lux", "Light level"},
-		{"white", "Unfiltered light"},
+type chartPayload struct {
+	Labels []int64       `json:"labels"`
+	Series []chartSeries `json:"series"`
+	Range  string        `json:"range"`
+	YUnit  string        `json:"y_unit,omitempty"`
+	Y1Unit string        `json:"y1_unit,omitempty"`
+	YOnOff bool          `json:"y_onoff,omitempty"`
+}
+
+func metricView(metric string) string {
+	switch {
+	case metric == "temp", metric == "humidity":
+		return "climate"
+	case metric == "lux", metric == "white":
+		return "light"
+	case metric == "light":
+		return "grow-light"
+	case strings.HasPrefix(metric, "spectrum:"):
+		return "spectrum"
+	case strings.HasPrefix(metric, "soil:"):
+		return "moisture"
 	}
-	for _, name := range as7343ChannelNames {
-		light = append(light, metricLink{"spectrum:" + name, name})
+	return "climate"
+}
+
+func viewLabel(key string) (string, bool) {
+	for _, view := range historyViews {
+		if view.Key == key {
+			return view.Label, true
+		}
 	}
-	moisture := []metricLink{}
-	for _, probe := range s.sensor.Snapshot().Soil {
-		moisture = append(moisture, metricLink{"soil:" + probe.Name, probe.Name})
+	return "", false
+}
+
+func rangeByKey(key string) (historyRange, bool) {
+	for _, rng := range historyRanges {
+		if rng.Key == key {
+			return rng, true
+		}
 	}
-	return []metricGroup{
-		{"Climate", []metricLink{{"temp", "Temperature"}, {"humidity", "Humidity"}}},
-		{"Light", light},
-		{"Moisture", moisture},
-		{"Grow light", []metricLink{{"light", "On/off"}}},
+	return historyRange{}, false
+}
+
+func rangeLinks() []historyLink {
+	links := make([]historyLink, len(historyRanges))
+	for i, rng := range historyRanges {
+		links[i] = historyLink{Key: rng.Key, Label: rng.Label}
 	}
+	return links
 }
 
 func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
-	metric := r.URL.Query().Get("metric")
-	if metric == "" {
-		metric = "temp"
+	query := r.URL.Query()
+	viewKey := query.Get("view")
+	if viewKey == "" {
+		viewKey = metricView(query.Get("metric"))
 	}
-	label, unit := metricInfo(metric)
-	view := historyView{
-		Active: "history",
-		Now:    time.Now().Format("2006-01-02 15:04:05 MST"),
-		Metric: metric,
-		Label:  label,
-		Unit:   unit,
-		Range:  "24h detail · 1y hourly",
-		Groups: s.metricGroups(),
-		Chart:  chartSVG(nil),
+	title, ok := viewLabel(viewKey)
+	if !ok {
+		viewKey, title = "climate", "Climate"
 	}
-	points, err := s.history.Series(metric, time.Now().Add(-store.RollupRetention))
+	rng, ok := rangeByKey(query.Get("range"))
+	if !ok {
+		rng = historyRanges[0]
+	}
+
+	view := historyPageView{
+		Active:     "history",
+		Now:        time.Now().Format("2006-01-02 15:04:05 MST"),
+		View:       viewKey,
+		Title:      title,
+		Range:      rng.Key,
+		RangeLabel: rng.Label,
+		Views:      historyViews,
+		Ranges:     rangeLinks(),
+	}
+
+	defs, err := s.historySeries(viewKey)
 	if err != nil {
 		view.Error = err.Error()
 	} else {
-		view.Chart = chartSVG(points)
+		payload, stats, hasData, err := s.historyChart(defs, rng)
+		if err != nil {
+			view.Error = err.Error()
+		} else {
+			view.Stats = stats
+			view.HasData = hasData
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				view.Error = err.Error()
+			} else {
+				view.ChartJSON = template.JS(raw)
+			}
+		}
 	}
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.tmpl.ExecuteTemplate(w, "history.html", view); err != nil {
 		log.Printf("rendering history: %v", err)
 	}
 }
 
-// chartSVG renders a small server-side line chart; no JavaScript or plotting
-// library is needed on the Pi.
-func chartSVG(points []store.Point) template.HTML {
-	const width, height, pad = 800.0, 200.0, 36.0
-	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="chart" viewBox="0 0 %.0f %.0f" role="img" aria-label="History chart">`, width, height)
-	if len(points) == 0 {
-		b.WriteString(`<text x="20" y="100" class="axis">No readings yet</text></svg>`)
-		return template.HTML(b.String())
+func (s *Server) historySeries(view string) ([]historySeries, error) {
+	switch view {
+	case "climate":
+		return []historySeries{
+			{Metric: "temp", Label: "Temperature", Unit: "°F", Color: "#e65100", Axis: "y", Decimals: 1},
+			{Metric: "humidity", Label: "Humidity", Unit: "%", Color: "#1565c0", Axis: "y1", Decimals: 1},
+		}, nil
+	case "light":
+		return []historySeries{
+			{Metric: "lux", Label: "Lux (human-weighted)", Unit: "lux", Color: "#f9a825", Axis: "y", Decimals: 0},
+			{Metric: "white", Label: "White (broadband)", Unit: "counts", Color: "#546e7a", Axis: "y1", Decimals: 0},
+		}, nil
+	case "spectrum":
+		defs := make([]historySeries, 0, len(spectralBands))
+		for i := range spectralBands {
+			band := spectralBands[i]
+			defs = append(defs, historySeries{
+				Band: &band, Label: band.Label, Unit: "counts",
+				Color: band.Color, Axis: "y", Decimals: 0,
+			})
+		}
+		return defs, nil
+	case "moisture":
+		var probes []SoilSnapshot
+		if s.sensor != nil {
+			probes = s.sensor.Snapshot().Soil
+		}
+		defs := make([]historySeries, 0, len(probes))
+		for i, probe := range probes {
+			defs = append(defs, historySeries{
+				Metric: "soil:" + probe.Name, Label: probe.Name, Unit: "%",
+				Color: seriesColors[i%len(seriesColors)], Axis: "y", Decimals: 1,
+			})
+		}
+		return defs, nil
+	case "grow-light":
+		return []historySeries{
+			{Metric: "light", Label: "Grow light", Color: "#2e7d32", Axis: "y", Step: true, OnOff: true},
+		}, nil
+	}
+	return nil, fmt.Errorf("unknown view %q", view)
+}
+
+func (s *Server) historyChart(defs []historySeries, rng historyRange) (chartPayload, []seriesStats, bool, error) {
+	now := time.Now()
+	since := now.Add(-rng.Dur)
+	stepSec := int64(rng.Step / time.Second)
+	if stepSec < 1 {
+		stepSec = 1
+	}
+	start := since.Unix()
+	start -= start % stepSec
+	buckets := int((now.Unix()-start)/stepSec) + 1
+	if buckets < 1 {
+		buckets = 1
 	}
 
-	lo, hi := points[0].Value, points[0].Value
-	for _, p := range points {
-		if p.Value < lo {
-			lo = p.Value
-		}
-		if p.Value > hi {
-			hi = p.Value
-		}
-	}
-	if hi-lo < 1e-9 {
-		lo, hi = lo-1, hi+1
-	}
-	for i := 0; i <= 4; i++ {
-		y := pad + (height-2*pad)*float64(i)/4
-		fmt.Fprintf(&b, `<line x1="%.0f" y1="%.1f" x2="%.0f" y2="%.1f" class="grid"/>`, pad, y, width-pad, y)
-		fmt.Fprintf(&b, `<text x="2" y="%.1f" class="axis">%.1f</text>`, y+4, hi-(hi-lo)*float64(i)/4)
+	payload := chartPayload{Range: rng.Key}
+	payload.Labels = make([]int64, buckets)
+	for i := range payload.Labels {
+		payload.Labels[i] = (start + int64(i)*stepSec) * 1000
 	}
 
-	var path strings.Builder
-	for i, p := range points {
-		x := pad + (width-2*pad)*float64(i)/float64(max(1, len(points)-1))
-		y := pad + (height-2*pad)*(hi-p.Value)/(hi-lo)
-		if i == 0 {
-			fmt.Fprintf(&path, "M%.1f,%.1f", x, y)
+	metrics := make([]string, 0, len(defs)*4)
+	for _, def := range defs {
+		if def.Band != nil {
+			metrics = append(metrics, def.Band.metrics()...)
+		} else if def.Metric != "" {
+			metrics = append(metrics, def.Metric)
+		}
+	}
+	points := map[string][]store.Point{}
+	if len(metrics) > 0 {
+		var err error
+		points, err = s.history.SeriesBatch(metrics, since)
+		if err != nil {
+			return chartPayload{}, nil, false, err
+		}
+	}
+
+	stats := make([]seriesStats, 0, len(defs))
+	hasData := false
+	for _, def := range defs {
+		var data []*float64
+		var rawPoints []store.Point
+		if def.Band != nil {
+			data = bandBuckets(points, *def.Band, start, stepSec, buckets)
 		} else {
-			fmt.Fprintf(&path, " %.1f,%.1f", x, y)
+			rawPoints = points[def.Metric]
+			if def.OnOff {
+				data = bucketPointsLast(rawPoints, start, stepSec, buckets)
+			} else {
+				data = bucketPoints(rawPoints, start, stepSec, buckets)
+			}
+		}
+		for _, value := range data {
+			if value != nil {
+				hasData = true
+				break
+			}
+		}
+		payload.Series = append(payload.Series, chartSeries{
+			Label: def.Label, Unit: def.Unit, Color: def.Color, Axis: def.Axis,
+			Step: def.Step, OnOff: def.OnOff, Decimals: def.Decimals, Data: data,
+		})
+		stats = append(stats, buildStats(def, rawPoints, data))
+	}
+
+	payload.YUnit = axisUnit(defs, "y")
+	payload.Y1Unit = axisUnit(defs, "y1")
+	for _, def := range defs {
+		if def.OnOff {
+			payload.YOnOff = true
 		}
 	}
-	fmt.Fprintf(&b, `<path class="line" d="%s"/>`, path.String())
-	fmt.Fprintf(&b, `<text x="%.0f" y="%.0f" class="axis">%s</text>`, pad, height-4, points[0].Time.Format("15:04"))
-	fmt.Fprintf(&b, `<text x="%.0f" y="%.0f" class="axis" text-anchor="end">%s</text>`, width-pad, height-4, points[len(points)-1].Time.Format("15:04"))
-	b.WriteString(`</svg>`)
-	return template.HTML(b.String())
+	return payload, stats, hasData, nil
+}
+
+func axisUnit(defs []historySeries, axis string) string {
+	for _, def := range defs {
+		if def.Axis == axis {
+			return def.Unit
+		}
+	}
+	return ""
+}
+
+// bucketPoints aligns points onto a fixed time grid. Empty buckets stay nil so
+// the chart breaks the line when a sensor was offline instead of drawing
+// through the gap.
+func bucketPoints(points []store.Point, start, stepSec int64, buckets int) []*float64 {
+	sums := make([]float64, buckets)
+	counts := make([]int, buckets)
+	for _, point := range points {
+		index := int((point.Time.Unix() - start) / stepSec)
+		if index < 0 || index >= buckets {
+			continue
+		}
+		sums[index] += point.Value
+		counts[index]++
+	}
+	out := make([]*float64, buckets)
+	for i := range out {
+		if counts[i] > 0 {
+			value := sums[i] / float64(counts[i])
+			out[i] = &value
+		}
+	}
+	return out
+}
+
+// bucketPointsLast keeps a bucket's final value. It is used for the grow light
+// so each bucket has an unambiguous on/off state that matches the "latest"
+// summary instead of a fractional average.
+func bucketPointsLast(points []store.Point, start, stepSec int64, buckets int) []*float64 {
+	values := make([]float64, buckets)
+	seen := make([]bool, buckets)
+	for _, point := range points {
+		index := int((point.Time.Unix() - start) / stepSec)
+		if index < 0 || index >= buckets {
+			continue
+		}
+		values[index] = point.Value
+		seen[index] = true
+	}
+	out := make([]*float64, buckets)
+	for i := range out {
+		if seen[i] {
+			value := values[i]
+			out[i] = &value
+		}
+	}
+	return out
+}
+
+// bandBuckets averages the channels in a band for each time bucket. Averaging
+// per reading keeps the counts comparable across ranges: a one-day bucket and a
+// one-hour bucket both show the band's typical counts, not a total that grows
+// with the bucket size.
+func bandBuckets(points map[string][]store.Point, band spectralBand, start, stepSec int64, buckets int) []*float64 {
+	sums := make([]float64, buckets)
+	samples := make([]int, buckets)
+	for _, name := range band.Channels {
+		seen := make([]int, buckets)
+		for _, point := range points["spectrum:"+name] {
+			index := int((point.Time.Unix() - start) / stepSec)
+			if index < 0 || index >= buckets {
+				continue
+			}
+			sums[index] += point.Value
+			seen[index]++
+		}
+		for i, count := range seen {
+			if count > samples[i] {
+				samples[i] = count
+			}
+		}
+	}
+	out := make([]*float64, buckets)
+	for i := range out {
+		if samples[i] > 0 {
+			value := sums[i] / float64(samples[i])
+			out[i] = &value
+		}
+	}
+	return out
+}
+
+func buildStats(def historySeries, points []store.Point, buckets []*float64) seriesStats {
+	stats := seriesStats{Label: def.Label, Color: def.Color}
+	var values []float64
+	for _, value := range buckets {
+		if value != nil {
+			values = append(values, *value)
+		}
+	}
+
+	switch {
+	case len(values) == 0:
+		stats.Latest, stats.Min, stats.Max, stats.Avg = "—", "—", "—", "—"
+	case def.Band != nil, len(points) == 0:
+		lo, hi := values[0], values[0]
+		var sum float64
+		for _, value := range values {
+			if value < lo {
+				lo = value
+			}
+			if value > hi {
+				hi = value
+			}
+			sum += value
+		}
+		stats.Latest = formatStat(values[len(values)-1], def)
+		stats.Min = formatStat(lo, def)
+		stats.Max = formatStat(hi, def)
+		stats.Avg = formatStat(sum/float64(len(values)), def)
+	default:
+		lo, hi := points[0].Value, points[0].Value
+		for _, point := range points {
+			if point.Value < lo {
+				lo = point.Value
+			}
+			if point.Value > hi {
+				hi = point.Value
+			}
+		}
+		avg := 0.0
+		for _, value := range values {
+			avg += value
+		}
+		avg /= float64(len(values))
+		stats.Latest = formatStat(points[len(points)-1].Value, def)
+		stats.Min = formatStat(lo, def)
+		stats.Max = formatStat(hi, def)
+		if def.OnOff {
+			on := 0.0
+			for _, point := range points {
+				on += point.Value
+			}
+			stats.Avg = fmt.Sprintf("%.0f%% on", on/float64(len(points))*100)
+		} else {
+			stats.Avg = formatStat(avg, def)
+		}
+	}
+	return stats
+}
+
+func formatStat(value float64, def historySeries) string {
+	if def.OnOff {
+		if value >= 0.5 {
+			return "On"
+		}
+		return "Off"
+	}
+	number := strconv.FormatFloat(value, 'f', def.Decimals, 64)
+	switch def.Unit {
+	case "":
+		return number
+	case "%":
+		return number + "%"
+	default:
+		return number + " " + def.Unit
+	}
 }

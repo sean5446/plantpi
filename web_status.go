@@ -7,11 +7,12 @@ import (
 	"time"
 )
 
-// sensorStatus embeds the raw readings and adds the same spectrum bands the
-// dashboard chart uses.
+// sensorStatus embeds the raw readings and adds both the per-channel spectrum
+// bands and the human/plant band summary the dashboard chart uses.
 type sensorStatus struct {
 	SensorSnapshot
-	Spectrum []spectrumBand `json:"spectrum"`
+	Spectrum []spectrumBand     `json:"spectrum"`
+	Bands    []spectrumBandView `json:"spectrum_bands"`
 }
 
 type statusResponse struct {
@@ -29,7 +30,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	sensorSnap := s.sensor.Snapshot()
 	plugSnap := s.plug.Snapshot()
-	spectrum, _ := buildSpectrum(sensorSnap)
+	spectrum := buildSpectrum(sensorSnap)
+	bands := buildSpectrumBands(sensorSnap.Channels)
 	response := statusResponse{
 		Time:     time.Now(),
 		Host:     s.host,
@@ -39,6 +41,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Sensor: sensorStatus{
 			SensorSnapshot: sensorSnap,
 			Spectrum:       spectrum,
+			Bands:          bands.Bands,
 		},
 		Plug:     plugSnap,
 		Schedule: s.timer.Snapshot(),

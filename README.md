@@ -8,7 +8,7 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
 - controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
 - serves a dashboard with manual overrides, a config page for the daily light
-  window and sampling intervals, and per-metric history charts,
+  window and sampling intervals, and composite history charts,
 - exposes `GET /status` (current state as JSON), `GET /logs` (HTML log viewer),
   `GET /logs.txt` (plain-text log tail) and `GET /healthz`.
 
@@ -137,7 +137,9 @@ is still just one `go.mod`, and they are imported as `plantpi/internal/...`.
 | `internal/logging` | in-memory log tail for `/logs` and the size-capped `plantpi.log` writer |
 
 HTML templates stay in `templates/` and are embedded into the binary with
-`//go:embed`.
+`//go:embed`. Browser assets live in `static/` and are embedded the same way;
+`static/chart.umd.min.js` is a vendored Chart.js build (MIT), so the Pi needs no
+CDN or JavaScript build step.
 
 Two boundaries are deliberate:
 
@@ -164,10 +166,14 @@ Open `http://zero.local:8080/`.
 - **Config** (`/config`) holds the daily light window and every sampling interval.
   `22:00` → `06:00` correctly means overnight. Values are saved to SQLite and
   applied without a restart.
-- The **Light spectrum** card shows the 12 wavelength bands as colored bars, with
-  raw channel values tucked under "All raw channel values".
-- Every metric tile, spectrum bar, and plant tile links to **History** — a chart
-  and recent-readings table for that one value.
+- The **Light spectrum** card groups the sensor's 12 wavelength channels into five
+  human/plant bands: blue, green, red, far-red, and NIR. Each band is tagged with
+  what people see and what plants use, and the raw channels (plus the broadband
+  white count) stay under "Raw spectral channels and broadband total".
+- **History** is organized by view — **Climate** (temperature + humidity),
+  **Light** (lux + broadband), **Spectrum** (the five bands), **Moisture** (all
+  probes), and **Grow light** — with ranges from 24 hours to a year. Each series
+  has hover tooltips, and a server-rendered summary shows latest/min/max/avg.
 
 ### History and logs
 
@@ -184,9 +190,15 @@ SELECT datetime(ts, 'unixepoch'), temp_f, samples
 FROM hourly ORDER BY ts DESC LIMIT 10;
 ```
 
-`GET /history?metric=temp` renders a chart that transparently reads raw data for
-the last day and hourly averages beyond that. Other keys are `humidity`, `lux`,
-`white`, `light`, `spectrum:<channel name>` and `soil:<probe name>`.
+`GET /history?view=climate&range=24h` renders a composite chart. Views are
+`climate`, `light`, `spectrum`, `moisture`, and `grow-light`; ranges are `24h`
+(default), `7d`, `30d`, `90d`, and `1y`. The chart reads raw data for the last
+day and hourly averages beyond that, then buckets to a fixed grid (one minute
+for 24h through one day for a year). Empty buckets stay empty, so a sensor
+outage breaks the line instead of drawing through it. Old per-metric links such
+as `?metric=temp` still work and map to the matching view. The chart is drawn by
+a locally embedded Chart.js; the latest/min/max/avg table is rendered by the
+server and works without JavaScript.
 
 `GET /logs` renders the last log lines in the dashboard UI (with navigation);
 `GET /logs.txt?lines=200` returns the same tail as plain text for scripts and
@@ -252,6 +264,11 @@ LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:
       { "name": "F1 405nm", "channel": 12, "wavelength_nm": 405,
         "color": "#7b2ff7", "counts": 612, "relative_pct": 36.4, "visible": true }
     ],
+    "spectrum_bands": [
+      { "key": "blue", "label": "Blue", "range": "405–475 nm", "color": "#2f6bff",
+        "counts": 400, "relative_pct": 66.7, "share_pct": 33.9,
+        "human": "visible", "role": "chlorophyll", "human_visible": true, "par": true }
+    ],
     "updated_at": "...", "age_seconds": 3, "ok": true, "status": "ok"
   },
   "plug": { "name": "WeMo Switch", "on": true, "ok": true, "status": "ok" },
@@ -261,6 +278,9 @@ LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:
 
 - `spectrum` contains the same wavelength-ordered bands drawn on the dashboard;
   `channel` indexes into `as7343_channels` and `relative_pct` is the bar height.
+- `spectrum_bands` groups those channels into the five human/plant bands shown
+  on the dashboard; `share_pct` is the portion of total measured counts and
+  `par` marks 400–700 nm photosynthesis light.
 - `warnings` is the same "Needs attention" list as the UI; `status` is the worst
   of `ok`, `warning`, `disconnected`.
 - `host` and `demo` make it obvious whether you're looking at the Pi or a local

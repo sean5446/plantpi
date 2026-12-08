@@ -3,14 +3,8 @@ package main
 import (
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 )
-
-type channelView struct {
-	Name  string
-	Value uint16
-}
 
 // spectrumBand is one wavelength channel, used by both the rendered chart and
 // the JSON status endpoint so remote debugging sees the same information.
@@ -45,21 +39,21 @@ var spectrumColors = map[string]struct {
 }
 
 type pageView struct {
-	Active      string
-	Now         string
-	Demo        bool
-	Warnings    []string
-	Sensor      SensorSnapshot
-	Plug        PlugSnapshot
-	Mode        string
-	Desired     string
-	Next        string
-	LastEvent   string
-	Spectrum    []spectrumBand
-	SpectrumMax uint16
-	Channels    []channelView
-	Error       string
-	Message     string
+	Active          string
+	Now             string
+	Demo            bool
+	Warnings        []string
+	Sensor          SensorSnapshot
+	Plug            PlugSnapshot
+	Mode            string
+	Desired         string
+	Next            string
+	LastEvent       string
+	Bands           []spectrumBandView
+	RawBands        []spectrumBand
+	SpectrumSummary spectrumSummary
+	Error           string
+	Message         string
 }
 
 func (s *Server) view(r *http.Request) pageView {
@@ -96,14 +90,9 @@ func (s *Server) view(r *http.Request) pageView {
 		view.Next = timerSnap.Next.Format("Mon 15:04") + " → " + onOff(timerSnap.NextOn)
 	}
 
-	for i, value := range sensorSnap.Channels {
-		name := "CH" + strconv.Itoa(i)
-		if i < len(as7343ChannelNames) {
-			name = as7343ChannelNames[i]
-		}
-		view.Channels = append(view.Channels, channelView{Name: name, Value: value})
-	}
-	view.Spectrum, view.SpectrumMax = buildSpectrum(sensorSnap)
+	view.SpectrumSummary = buildSpectrumBands(sensorSnap.Channels)
+	view.Bands = view.SpectrumSummary.Bands
+	view.RawBands = buildSpectrum(sensorSnap)
 
 	query := r.URL.Query()
 	view.Message = query.Get("saved")

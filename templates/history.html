@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>History · plantpi</title>
+  <title>{{.Title}} history · plantpi</title>
   <style>
     :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
     body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
@@ -14,37 +14,70 @@
     .links { display: flex; flex-wrap: wrap; gap: .4rem; }
     .links a { padding: .3rem .6rem; border: 1px solid #8886; border-radius: 999px; text-decoration: none; font-size: .85rem; }
     .links a.active { background: #2e7d32; color: white; border-color: #2e7d32; }
-    .chart { width: 100%; height: auto; }
-    .chart .grid { stroke: #8885; stroke-width: 1; }
-    .chart .axis { fill: #888; font-size: 11px; }
-    .chart .line { fill: none; stroke: #2e7d32; stroke-width: 2; }
+    .chart-wrap { position: relative; height: 300px; margin-top: .5rem; }
+    .chart-wrap canvas { max-width: 100%; }
+    .stats { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    .stats th, .stats td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid #8884; }
+    .stats th { font-size: .78rem; text-transform: uppercase; opacity: .7; }
+    .swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .4rem; vertical-align: middle; }
     .small { font-size: .78rem; }
     .error { color: #c62828; }
   </style>
   {{template "navstyles" .}}
 </head>
 <body>
-  <h1>{{.Label}} history</h1>
+  <h1>{{.Title}} history</h1>
   {{template "nav" .}}
-  <div class="muted">{{.Now}} &middot; {{.Range}}</div>
+  <div class="muted">{{.Now}} &middot; {{.RangeLabel}} &middot; tick labels use this machine's local time</div>
 
   <div class="card">
-    <h2>Metrics</h2>
-    {{range .Groups}}
-      <h3>{{.Name}}</h3>
-      <div class="links">
-        {{range .Metrics}}<a href="/history?metric={{.Key}}"{{if eq .Key $.Metric}} class="active"{{end}}>{{.Label}}</a>{{end}}
-      </div>
-    {{end}}
+    <h2>View</h2>
+    <div class="links">
+      {{range .Views}}<a href="/history?view={{.Key}}&range={{$.Range}}"{{if eq .Key $.View}} class="active"{{end}}>{{.Label}}</a>{{end}}
+    </div>
+    <h3>Time range</h3>
+    <div class="links">
+      {{range .Ranges}}<a href="/history?view={{$.View}}&range={{.Key}}"{{if eq .Key $.Range}} class="active"{{end}}>{{.Label}}</a>{{end}}
+    </div>
   </div>
 
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 
   <div class="card">
-    <h2>{{.Label}} <span class="muted">{{.Unit}}</span></h2>
-    {{.Chart}}
+    <h2>{{.Title}}</h2>
+    {{if .HasData}}
+      <div class="chart-wrap"><canvas id="history-chart" role="img" aria-label="{{.Title}} chart"></canvas></div>
+      <noscript><p class="muted">Charts use JavaScript. The summary table below is computed on the server.</p></noscript>
+    {{else}}
+      <p class="muted">No readings in this range yet.</p>
+    {{end}}
   </div>
 
+  {{if .HasData}}
+  <div class="card">
+    <h2>Summary</h2>
+    <table class="stats">
+      <thead><tr><th>Series</th><th>Latest</th><th>Min</th><th>Max</th><th>Avg</th></tr></thead>
+      <tbody>
+        {{range .Stats}}
+        <tr>
+          <td><span class="swatch" style="background:{{.Color}}"></span>{{.Label}}</td>
+          <td>{{.Latest}}</td>
+          <td>{{.Min}}</td>
+          <td>{{.Max}}</td>
+          <td>{{.Avg}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+
+  <script id="chart-data" type="application/json">{{.ChartJSON}}</script>
+  {{if .HasData}}
+  <script src="/static/chart.umd.min.js"></script>
+  <script src="/static/history-chart.js"></script>
+  {{end}}
   {{template "debug" .}}
 </body>
 </html>

@@ -73,6 +73,54 @@ func TestStoreSeries(t *testing.T) {
 	}
 }
 
+func TestSeriesBatchMatchesSeries(t *testing.T) {
+	s := openTestStore(t)
+	reading := Reading{
+		Time:         time.Now(),
+		TemperatureF: 71.8,
+		HumidityPct:  42.5,
+		Lux:          900,
+		WhiteCount:   700,
+		Channels:     make([]uint16, len(sensors.AS7343ChannelNames)),
+		Soil:         []Soil{{Name: "Plant A", Percent: 31}},
+		LightOn:      true,
+	}
+	reading.Channels[0] = 612
+	if err := s.Save(reading); err != nil {
+		t.Fatal(err)
+	}
+
+	metrics := []string{
+		"temp", "humidity", "lux", "white", "light",
+		"spectrum:" + sensors.AS7343ChannelNames[0],
+		"soil:Plant A",
+	}
+	since := time.Now().Add(-time.Hour)
+	batch, err := s.SeriesBatch(metrics, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, metric := range metrics {
+		want, err := s.Series(metric, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := batch[metric]
+		if len(got) != len(want) {
+			t.Errorf("%s: batch has %d points, Series has %d", metric, len(got), len(want))
+			continue
+		}
+		for i := range got {
+			if !got[i].Time.Equal(want[i].Time) || got[i].Value != want[i].Value {
+				t.Errorf("%s point %d = %+v, want %+v", metric, i, got[i], want[i])
+			}
+		}
+	}
+	if _, err := s.SeriesBatch([]string{"bogus"}, since); err == nil {
+		t.Error("SeriesBatch accepted an unknown metric")
+	}
+}
+
 func TestStoreRollsUpAndPrunes(t *testing.T) {
 	s := openTestStore(t)
 

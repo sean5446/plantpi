@@ -38,6 +38,34 @@ func newTestServer(t *testing.T) *Server {
 	return server
 }
 
+func TestConnectionBadgeWording(t *testing.T) {
+	cases := []struct {
+		status string
+		class  string
+		label  string
+	}{
+		{statusOK, "connected", "Connected"},
+		{statusWarning, "warning", "Stale"},
+		{statusDisconnected, "disconnected", "Disconnected"},
+		{"", "disconnected", "Disconnected"},
+	}
+	for _, tc := range cases {
+		got := connectionBadge(tc.status)
+		if got.Class != tc.class || got.Label != tc.label || got.Glyph == "" {
+			t.Errorf("connectionBadge(%q) = %+v", tc.status, got)
+		}
+	}
+	if got := connectionSummary(statusOK); got.Label != "All connected" {
+		t.Errorf("ok summary = %+v", got)
+	}
+	if got := connectionSummary(statusWarning); got.Label != "Partially connected" {
+		t.Errorf("warning summary = %+v", got)
+	}
+	if got := connectionSummary(statusDisconnected); got.Label != "Disconnected" {
+		t.Errorf("disconnected summary = %+v", got)
+	}
+}
+
 func TestStatusIncludesDashboardData(t *testing.T) {
 	server := newTestServer(t)
 	recorder := httptest.NewRecorder()
@@ -91,6 +119,17 @@ func TestStatusIncludesDashboardData(t *testing.T) {
 			t.Errorf("band %q visible flag is wrong", band.Name)
 		}
 	}
+	if len(response.Sensor.Bands) != len(spectralBands) {
+		t.Fatalf("got %d aggregated spectrum bands, want %d", len(response.Sensor.Bands), len(spectralBands))
+	}
+	for i, band := range response.Sensor.Bands {
+		if band.Label != spectralBands[i].Label {
+			t.Errorf("band %d label = %q, want %q", i, band.Label, spectralBands[i].Label)
+		}
+		if band.Share < 0 || band.Share > 100 {
+			t.Errorf("band %q share %v out of range", band.Label, band.Share)
+		}
+	}
 }
 
 func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
@@ -105,13 +144,19 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 		"Light spectrum", "Grow light", "class=\"band", "Needs attention",
 		`<details class="banner warn">`, "2 issues</summary>",
 		"style=\"height:", "background:",
+		"class=\"raw-spectrum\"", "class=\"raw-band", "nm ·",
 		"<h3>Light</h3>", "<h3>Climate</h3>", "<h3>Moisture</h3>",
 		"Plant A", "Plant D", "Probe details",
 		"<h1>plantpi</h1>", "Debug endpoints",
+		"<h2>Sensors ", "Partially connected", "Connected", "Stale", "Disconnected",
+		"●", "◐", "○",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
+	}
+	if strings.Contains(body, ">ok<") || strings.Contains(body, "Conditions") {
+		t.Error("dashboard still shows raw sensor status as a condition")
 	}
 	if strings.Contains(body, "Powered through") {
 		t.Error("dashboard still shows the underlying plug device")
@@ -279,12 +324,81 @@ func TestHistoryPage(t *testing.T) {
 		t.Fatalf("/history returned %d", recorder.Code)
 	}
 	body := recorder.Body.String()
-	for _, want := range []string{"Temperature history", "<svg", `class="line"`, "<h3>Climate</h3>", "<h3>Light</h3>", "<h3>Moisture</h3>", "<h3>Grow light</h3>", `class="active"`} {
+	for _, want := range []string{
+		"Climate history", `id="history-chart"`, `id="chart-data"`,
+		`/static/chart.umd.min.js`, `/static/history-chart.js`,
+		`"label":"Temperature"`, `"label":"Humidity"`,
+		`"unit":"°F"`, `"unit":"%"`,
+		"Summary", "Latest", "Min", "Max", "Avg",
+		`class="active"`, "Time range", "24 hours",
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("history page missing %q", want)
 		}
 	}
-	if strings.Contains(body, "Recent readings") || strings.Contains(body, "<table") {
+	if strings.Contains(body, "Recent readings") {
 		t.Error("history page still renders the redundant readings table")
+	}
+}
+
+func TestHistoryPageSpectrumAndRanges(t *testing.T) {
+	history, err := store.Open(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+	soil, err := parseSoilConfig("Plant A", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := initialSensorSnapshot(soil)
+	snap.Channels = make([]uint16, len(as7343ChannelNames))
+	for i := range snap.Channels {
+		snap.Channels[i] = uint16(100 + i)
+	}
+	snap.ASOK = true
+	if err := history.Save(persistReading(snap, PlugSnapshot{})); err != nil {
+		t.Fatal(err)
+	}
+
+	sensor := NewSensor(NewDemoSampler(soil, false), soil)
+	plug := NewDemoPlug()
+	timer := NewTimer(plug)
+	server, err := NewServer(sensor, plug, timer, history, logging.NewBuffer(10), testSettings(sensor, timer), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/history?view=spectrum&range=7d", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("/history?view=spectrum returned %d", recorder.Code)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{
+		"Spectrum history", `"label":"Blue"`, `"label":"Far-red"`,
+		`"range":"7d"`, `>Week</a>`, `class="active"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("spectrum history missing %q", want)
+		}
+	}
+	for _, band := range spectralBands {
+		if !strings.Contains(body, band.Label) {
+			t.Errorf("spectrum history missing band %q", band.Label)
+		}
+	}
+}
+
+func TestStaticChartAssets(t *testing.T) {
+	server := newTestServer(t)
+	for _, path := range []string{"/static/chart.umd.min.js", "/static/history-chart.js"} {
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Errorf("GET %s returned %d", path, recorder.Code)
+		}
+		if recorder.Body.Len() == 0 {
+			t.Errorf("GET %s returned an empty body", path)
+		}
 	}
 }

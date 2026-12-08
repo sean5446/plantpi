@@ -14,6 +14,9 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
+//go:embed static/*
+var staticFS embed.FS
+
 type Server struct {
 	sensor   SensorReader
 	plug     Actuator
@@ -27,7 +30,10 @@ type Server struct {
 }
 
 func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store.Store, logs *logging.Buffer, settings *settingsManager, demo bool) (*Server, error) {
-	tmpl, err := template.ParseFS(templateFS, "templates/*.html")
+	tmpl, err := template.New("").Funcs(template.FuncMap{
+		"conn":        connectionBadge,
+		"connSummary": connectionSummary,
+	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +55,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /logs", s.logsPage)
 	mux.HandleFunc("GET /logs.txt", s.logsText)
 	mux.HandleFunc("GET /healthz", s.healthz)
+	staticHandler := http.FileServer(http.FS(staticFS))
+	mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		staticHandler.ServeHTTP(w, r)
+	}))
 	return logRequests(mux)
 }
 

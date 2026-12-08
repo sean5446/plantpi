@@ -31,8 +31,9 @@ func buildWarnings(sensorSnap SensorSnapshot, plugSnap PlugSnapshot) []string {
 }
 
 // buildSpectrum turns raw channels into wavelength-ordered bands with their
-// relative brightness, for both the chart and /status.
-func buildSpectrum(snap SensorSnapshot) (bands []spectrumBand, max uint16) {
+// relative brightness for /status. The dashboard uses buildSpectrumBands.
+func buildSpectrum(snap SensorSnapshot) (bands []spectrumBand) {
+	var max uint16
 	for i, value := range snap.Channels {
 		name := "CH" + strconv.Itoa(i)
 		if i < len(as7343ChannelNames) {
@@ -65,7 +66,40 @@ func buildSpectrum(snap SensorSnapshot) (bands []spectrumBand, max uint16) {
 			bands[i].Percent = 2 // keep tiny readings visible
 		}
 	}
-	return bands, max
+	return bands
+}
+
+// connectionView is the dashboard-friendly wording for a sensor status. The
+// JSON status strings ("ok", "warning", "disconnected") describe the sensor
+// link, not the plant, so the page says that explicitly instead of showing a
+// green "ok" that looks like a plant-health verdict.
+type connectionView struct {
+	Class string
+	Glyph string
+	Label string
+	Title string
+}
+
+func connectionBadge(status string) connectionView {
+	switch status {
+	case statusOK:
+		return connectionView{"connected", "●", "Connected", "Sensor is connected and responding"}
+	case statusWarning:
+		return connectionView{"warning", "◐", "Stale", "Sensor is not responding; showing its last reading"}
+	default:
+		return connectionView{"disconnected", "○", "Disconnected", "No reading from this sensor"}
+	}
+}
+
+func connectionSummary(status string) connectionView {
+	switch status {
+	case statusOK:
+		return connectionView{"connected", "●", "All connected", "Every sensor is connected and responding"}
+	case statusWarning:
+		return connectionView{"warning", "◐", "Partially connected", "At least one sensor is not responding; see the highlighted readings"}
+	default:
+		return connectionView{"disconnected", "○", "Disconnected", "No sensors are responding"}
+	}
 }
 
 func worstStatus(states ...string) string {
