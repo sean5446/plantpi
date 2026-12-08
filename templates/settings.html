@@ -3,25 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Config · plantpi</title>
+  <title>Settings · plantpi</title>
   <link rel="stylesheet" href="{{asset "app.css"}}">
   <style>
     /* The shell stays 900px wide like every other tab so the layout does not
-       jump; the form itself is what wants a short measure. */
+       jump; the forms themselves are what want a short measure. */
     .card form, .card > p { max-width: 42rem; }
-    button { margin: .6rem 0; }
+    .save { margin: .6rem 0 1.4rem; }
+    .log-toolbar { margin: 0 0 .8rem; font-size: .9rem; gap: .6rem; }
+    .log-toolbar label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
+    .log-toolbar input[type=number] { width: 5.5rem; font-size: .9rem; padding: .25rem; }
+    .log-toolbar button { font-size: .9rem; padding: .35rem .7rem; margin: 0; }
+    .log-toolbar a { text-decoration: none; }
+    pre { background: var(--faint); border-radius: 8px; padding: 1rem; overflow: auto; font-size: .8rem; line-height: 1.35; max-height: 60vh; white-space: pre-wrap; word-break: break-word; margin: 0; }
   </style>
   {{template "navstyles" .}}
 </head>
 <body>
-  <h1>plantpi config</h1>
+  <h1>Settings</h1>
   {{template "nav" .}}
   <div class="muted">{{.Now}}</div>
 
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Message}}<p class="message">{{.Message}}</p>{{end}}
 
-  <form method="post" action="/config">
+  <form method="post" action="/settings">
     <div class="card">
       <h2>Grow light schedule</h2>
       <label><input type="checkbox" name="enabled" {{if .Settings.Enabled}}checked{{end}}> Enable daily light cycle</label>
@@ -41,10 +47,21 @@
       <label>Timelapse frame <input type="number" name="camera_s" min="2" max="86400" value="{{.Settings.Camera}}" required> s</label>
     </div>
 
-    <button type="submit">Save settings</button>
+    <button type="submit" class="save">Save settings</button>
   </form>
 
   <p class="muted small">Saved in SQLite and applied immediately. Startup defaults come from CLI flags; log-file rotation, the camera resolution and the frame-retention limits stay startup flags.</p>
+
+  <div class="card" id="logs">
+    <h2>Logs</h2>
+    <p class="muted small">Last {{.LogCount}} of up to 1000 in-memory lines. This is where a saved change shows up as the sampler picking it up.</p>
+    <form method="get" action="/settings" class="toolbar log-toolbar">
+      <label>Show last <input type="number" name="lines" min="1" max="1000" value="{{.Lines}}"> lines</label>
+      <button type="submit">Refresh</button>
+      <a href="/logs.txt?lines={{.Lines}}">Raw text</a>
+    </form>
+    {{if .Log}}<pre>{{.Log}}</pre>{{else}}<p class="muted">No log lines yet.</p>{{end}}
+  </div>
 
   {{template "debug" .}}
 </body>

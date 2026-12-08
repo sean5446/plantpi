@@ -10,10 +10,11 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
   plug by host) through a small driver interface,
 - captures stills from a **Raspberry Pi camera module** (Camera Module 3 / IMX708
   and anything else `rpicam-still` supports) for a live view and a timelapse,
-- serves a dashboard with manual overrides, a config page for the daily light
-  window and sampling intervals, and composite history charts,
-- exposes `GET /status` (current state as JSON), `GET /logs` (HTML log viewer),
-  `GET /logs.txt` (plain-text log tail) and `GET /healthz`.
+- serves a dashboard with manual overrides, a settings page holding the daily
+  light window, every sampling interval and the log tail, and composite history
+  charts,
+- exposes `GET /status` (current state as JSON), `GET /logs.txt` (plain-text log
+  tail) and `GET /healthz`.
 
 Live readings and manual overrides are in memory; settings and history persist in
 SQLite; timelapse frames are JPEG files on disk. The repo does not include a service file; on the Pi it runs as a user
@@ -196,7 +197,7 @@ is still just one `go.mod`, and they are imported as `plantpi/internal/...`.
 | `internal/sensors` | hardware drivers: DHT12/DHT11, VEML7700, AS7343, ADS1115, and the I²C register helper |
 | `internal/camera` | camera capture (`rpicam-still`), the on-disk frame archive and its retention policy, and the synthetic demo camera |
 | `internal/store` | SQLite persistence: raw readings, hourly rollups, settings blob, history queries |
-| `internal/logging` | in-memory log tail for `/logs` and the size-capped `plantpi.log` writer |
+| `internal/logging` | in-memory log tail for the Settings tab and the size-capped `plantpi.log` writer |
 
 ### Adding a smart plug
 
@@ -248,9 +249,12 @@ Open `http://zero.local:8080/`.
 - The dashboard shows current conditions and the grow light, with **Force on /
   Force off** and **Resume schedule** buttons. Force on/off pauses the daily
   schedule until you resume.
-- **Config** (`/config`) holds the daily light window and every sampling interval.
-  `22:00` → `06:00` correctly means overnight. Values are saved to SQLite and
-  applied without a restart.
+- **Settings** (`/settings`) holds the daily light window, every sampling
+  interval and the log tail. `22:00` → `06:00` correctly means overnight. Values
+  are saved to SQLite and applied without a restart; the log below the form is
+  where you watch the sampler pick a change up, which is why the two are one
+  page rather than two tabs. The old `/config` and `/logs` addresses redirect
+  here.
 - The **Light spectrum** card groups the sensor's 12 wavelength channels into five
   human/plant bands: blue, green, red, far-red, and NIR. Each band is tagged with
   what people see and what plants use, and the raw channels (plus the broadband
@@ -284,7 +288,7 @@ then the oldest frames above `-camera-keep`. At the defaults (15 min, 14 days,
 2000 frames) the archive settles at roughly 1300 frames — a few hundred MB at
 1280x720. The Camera tab shows the frame count and the size on disk.
 
-Only the timelapse interval is editable on `/config`; resolution, retention and
+Only the timelapse interval is editable on `/settings`; resolution, retention and
 the live-view throttle stay startup flags, like log rotation.
 
 ### History and logs
@@ -312,13 +316,13 @@ as `?metric=temp` still work and map to the matching view. The chart is drawn by
 a locally embedded Chart.js; the latest/min/max/avg table is rendered by the
 server and works without JavaScript.
 
-`GET /logs` renders the last log lines in the dashboard UI (with navigation);
-`GET /logs.txt?lines=200` returns the same tail as plain text for scripts and
+The Settings tab renders the last log lines under the form (`?lines=` picks how
+many); `GET /logs.txt?lines=200` returns the same tail as plain text for scripts and
 agents (up to 1000 lines buffered in memory). The app writes `plantpi.log` itself
 and rotates it at 1 MiB, keeping three backups (`plantpi.log.1` … `.3`);
 configure with `-log-file`, `-log-max-mb` and `-log-keep`. There is no unbounded
 shell redirect. **`GET /status` is current state only** — historical text belongs
-in `/logs` or `/logs.txt`, and historical readings in SQLite.
+in the Settings tab's log or `/logs.txt`, and historical readings in SQLite.
 
 ### JSON for remote debugging
 
@@ -348,7 +352,7 @@ multiplexed by the Go runtime):
 
 Cadence defaults: air sensor 1 min, light level 1 min, spectrum 5 min, soil
 5 min, history row 1 min, timelapse frame 15 min; scheduler every 10 s; web pages on each request. Demo
-mode uses 2 s for everything. All intervals are editable on `/config`. A DHT
+mode uses 2 s for everything. All intervals are editable on `/settings`. A DHT
 retry burst can stretch one sensor cycle beyond the nominal interval. I²C
 devices are initialized once at startup, so a missing device needs a restart to
 be picked up later. Live readings and manual overrides reset on restart;

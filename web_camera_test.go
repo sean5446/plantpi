@@ -54,7 +54,7 @@ func TestCameraPageRenders(t *testing.T) {
 
 func TestCameraTabIsInTheNav(t *testing.T) {
 	server, _ := newCameraTestServer(t)
-	for _, path := range []string{"/", "/camera", "/config", "/logs"} {
+	for _, path := range []string{"/", "/camera", "/settings"} {
 		body := get(t, server, path).Body.String()
 		if !strings.Contains(body, `href="/camera"`) {
 			t.Errorf("%s has no Camera tab", path)
@@ -206,17 +206,17 @@ func TestCameraIntervalIsEditableOnTheConfigPage(t *testing.T) {
 	server, cam := newCameraTestServer(t)
 	server.settings.camera = cam
 
-	if !strings.Contains(get(t, server, "/config").Body.String(), `name="camera_s"`) {
+	if !strings.Contains(get(t, server, "/settings").Body.String(), `name="camera_s"`) {
 		t.Fatal("the config page has no timelapse interval field")
 	}
 
 	form := strings.NewReader("on=06:30&off=22:15&dht_s=90&light_s=45&spectrum_s=300&soil_s=600&history_s=120&camera_s=300")
-	request := httptest.NewRequest(http.MethodPost, "/config", form)
+	request := httptest.NewRequest(http.MethodPost, "/settings", form)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
-		t.Fatalf("POST /config returned %d: %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("POST /settings returned %d: %s", recorder.Code, recorder.Body.String())
 	}
 	if got := cam.Interval(); got != 5*time.Minute {
 		t.Errorf("camera interval = %v, want 5m", got)

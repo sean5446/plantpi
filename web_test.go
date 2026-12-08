@@ -167,25 +167,25 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 	if strings.Contains(body, "Powered through") {
 		t.Error("dashboard still shows the underlying plug device")
 	}
-	for _, want := range []string{"/history?metric=temp", "/history?view=moisture", "/logs", "/config"} {
+	for _, want := range []string{"/history?metric=temp", "/history?view=moisture", "/settings"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing link %q", want)
 		}
 	}
 	if strings.Contains(body, `action="/timer"`) {
-		t.Error("dashboard still has the schedule form; it belongs on /config")
+		t.Error("dashboard still has the schedule form; it belongs on /settings")
 	}
 }
 
-func TestConfigPageUpdatesSettings(t *testing.T) {
+func TestSettingsPageUpdatesSettings(t *testing.T) {
 	server := newTestServer(t)
 	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/config", nil))
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/settings", nil))
 	if recorder.Code != http.StatusOK {
-		t.Fatalf("GET /config returned %d", recorder.Code)
+		t.Fatalf("GET /settings returned %d", recorder.Code)
 	}
-	if body := recorder.Body.String(); !strings.Contains(body, `action="/config"`) || !strings.Contains(body, `name="dht_s"`) {
-		t.Error("config form is missing schedule or interval fields")
+	if body := recorder.Body.String(); !strings.Contains(body, `action="/settings"`) || !strings.Contains(body, `name="dht_s"`) {
+		t.Error("settings form is missing schedule or interval fields")
 	}
 
 	form := url.Values{
@@ -194,11 +194,11 @@ func TestConfigPageUpdatesSettings(t *testing.T) {
 		"soil_s": {"600"}, "history_s": {"120"}, "camera_s": {"900"},
 	}
 	recorder = httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/config", strings.NewReader(form.Encode()))
+	request := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	server.Handler().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
-		t.Fatalf("POST /config returned %d: %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("POST /settings returned %d: %s", recorder.Code, recorder.Body.String())
 	}
 
 	st := server.settings.Get()
@@ -221,11 +221,11 @@ func TestConfigPageRejectsBadInput(t *testing.T) {
 		"soil_s": {"600"}, "history_s": {"120"},
 	}
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/config", strings.NewReader(form.Encode()))
+	request := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	server.Handler().ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusSeeOther {
-		t.Fatalf("POST /config returned %d", recorder.Code)
+		t.Fatalf("POST /settings returned %d", recorder.Code)
 	}
 	if location := recorder.Header().Get("Location"); !strings.Contains(location, "err=") {
 		t.Errorf("expected an error redirect, got %q", location)
@@ -240,8 +240,8 @@ func TestNavigationTabs(t *testing.T) {
 	}{
 		{"/", "Dashboard"},
 		{"/history?metric=temp", "History"},
-		{"/config", "Config"},
-		{"/logs", "Logs"},
+		{"/settings", "Settings"},
+		{"/camera", "Camera"},
 	}
 	for _, page := range pages {
 		recorder := httptest.NewRecorder()
@@ -250,7 +250,7 @@ func TestNavigationTabs(t *testing.T) {
 			t.Fatalf("GET %s returned %d", page.path, recorder.Code)
 		}
 		body := recorder.Body.String()
-		for _, tab := range []string{"Dashboard", "History", "Config", "Logs"} {
+		for _, tab := range []string{"Dashboard", "History", "Camera", "Settings"} {
 			if !strings.Contains(body, ">"+tab+"</a>") {
 				t.Errorf("%s missing tab %q", page.path, tab)
 			}
@@ -283,21 +283,42 @@ func TestLogsPageAndTextEndpoint(t *testing.T) {
 	}
 
 	recorder = httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/logs?lines=1", nil))
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/settings?lines=1", nil))
 	if recorder.Code != http.StatusOK {
-		t.Fatalf("/logs returned %d", recorder.Code)
+		t.Fatalf("/settings returned %d", recorder.Code)
 	}
 	if ct := recorder.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("content type = %q", ct)
 	}
 	body := recorder.Body.String()
-	for _, want := range []string{`<nav class="tabs"`, `href="/logs" class="active"`, "/logs.txt", "second line"} {
+	for _, want := range []string{`<nav class="tabs"`, `href="/settings" class="active"`, "/logs.txt", "second line", `name="dht_s"`} {
 		if !strings.Contains(body, want) {
-			t.Errorf("/logs missing %q", want)
+			t.Errorf("/settings missing %q", want)
 		}
 	}
 	if strings.Contains(body, "first line") {
-		t.Error("/logs showed more lines than requested")
+		t.Error("/settings showed more log lines than requested")
+	}
+}
+
+// The tabs were two pages until recently, and both addresses were in the
+// README and in anyone's bookmarks, so they still have to land somewhere.
+func TestOldConfigAndLogsPathsRedirect(t *testing.T) {
+	server := newTestServer(t)
+	for _, tc := range []struct{ method, path, want string }{
+		{http.MethodGet, "/config", "/settings"},
+		{http.MethodPost, "/config", "/settings"},
+		{http.MethodGet, "/logs", "/settings"},
+		{http.MethodGet, "/logs?lines=50", "/settings?lines=50"},
+	} {
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(tc.method, tc.path, nil))
+		if recorder.Code != http.StatusFound {
+			t.Errorf("%s %s returned %d, want %d", tc.method, tc.path, recorder.Code, http.StatusFound)
+		}
+		if got := recorder.Header().Get("Location"); got != tc.want {
+			t.Errorf("%s %s redirected to %q, want %q", tc.method, tc.path, got, tc.want)
+		}
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 )
 
 // Settings are the user-editable values. Flags provide first-run defaults;
-// /config changes them at runtime and SQLite keeps them across restarts.
+// /settings changes them at runtime and SQLite keeps them across restarts.
 type Settings struct {
 	Enabled  bool   `json:"enabled"`
 	On       string `json:"on"`
@@ -83,7 +83,7 @@ func (st Settings) cameraInterval() time.Duration {
 	return time.Duration(st.Camera) * time.Second
 }
 
-// settingsFromForm parses the /config form. Missing or malformed numbers are
+// settingsFromForm parses the /settings form. Missing or malformed numbers are
 // errors rather than silently reverting to defaults.
 func settingsFromForm(form url.Values) (Settings, error) {
 	st := Settings{
@@ -169,7 +169,7 @@ func (m *settingsManager) Apply(st Settings) error {
 }
 
 // runHistorySaver uses a resettable ticker so a new history interval from
-// /config takes effect without a restart.
+// /settings takes effect without a restart.
 func runHistorySaver(ctx context.Context, settings *settingsManager, save func() error) {
 	interval := settings.Get().historyInterval()
 	ticker := time.NewTicker(interval)
