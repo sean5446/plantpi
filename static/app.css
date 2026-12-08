@@ -23,7 +23,9 @@ body {
   line-height: 1.45;
 }
 
-h1 { margin: 0 0 .2rem; font-size: 1.9rem; line-height: 1.15; }
+/* No page carries an <h1>: the tab row says where you are and the document
+   title names the app, so a heading that repeated one of them was a line of
+   vertical space spent saying nothing. */
 h2 { margin-top: 0; font-size: 1.15rem; }
 h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin: 1.4rem 0 .5rem; }
 h3:first-of-type { margin-top: .6rem; }
@@ -111,7 +113,6 @@ summary { cursor: pointer; opacity: .8; }
      nav.html so it wins regardless of which stylesheet loads last. */
   nav.tabs { gap: .15rem; }
   nav.tabs a { padding: .45rem .55rem; font-size: .92rem; }
-  h1 { font-size: 1.5rem; }
   .card { padding: .8rem .9rem; border-radius: 8px; }
   .grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
   .metric .value { font-size: 1.2rem; }

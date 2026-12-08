@@ -148,7 +148,7 @@ func TestDashboardRendersSpectrumAndGrowLight(t *testing.T) {
 		"class=\"raw-spectrum\"", "class=\"raw-band", "nm ·",
 		"<h3>Light</h3>", "<h3>Climate</h3>", "<h3>Moisture</h3>",
 		"Plant A", "Plant D", "Probe details",
-		"<h1>plantpi</h1>", "Debug endpoints",
+		`<nav class="tabs"`, "Debug endpoints",
 		"<h2>Sensors ", "At least one sensor is not responding",
 		"VEML7700 \u2014 connected", "Air sensor \u2014 connected",
 		"ADS1115 AIN2 \u2014 disconnected",
