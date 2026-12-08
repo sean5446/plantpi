@@ -46,12 +46,13 @@
       <label>Light spectrum <input type="number" name="spectrum_s" min="2" max="86400" value="{{.Settings.Spectrum}}" required> s</label>
       <label>Soil moisture <input type="number" name="soil_s" min="2" max="86400" value="{{.Settings.Soil}}" required> s</label>
       <label>History row <input type="number" name="history_s" min="2" max="86400" value="{{.Settings.History}}" required> s</label>
+      <label>Timelapse frame <input type="number" name="camera_s" min="2" max="86400" value="{{.Settings.Camera}}" required> s</label>
     </div>
 
     <button type="submit">Save settings</button>
   </form>
 
-  <p class="muted small">Saved in SQLite and applied immediately. Startup defaults come from CLI flags; log-file rotation stays a startup flag.</p>
+  <p class="muted small">Saved in SQLite and applied immediately. Startup defaults come from CLI flags; log-file rotation, the camera resolution and the frame-retention limits stay startup flags.</p>
 
   {{template "debug" .}}
 </body>

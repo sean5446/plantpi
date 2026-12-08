@@ -7,13 +7,15 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
 - reads a **VEML7700** lux sensor, an **AS7343** 14-channel spectral sensor, and up
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
 - controls a **WeMo plug** (SSDP discovery by friendly name, or by host/IP),
+- captures stills from a **Raspberry Pi camera module** (Camera Module 3 / IMX708
+  and anything else `rpicam-still` supports) for a live view and a timelapse,
 - serves a dashboard with manual overrides, a config page for the daily light
   window and sampling intervals, and composite history charts,
 - exposes `GET /status` (current state as JSON), `GET /logs` (HTML log viewer),
   `GET /logs.txt` (plain-text log tail) and `GET /healthz`.
 
 Live readings and manual overrides are in memory; settings and history persist in
-SQLite. The repo does not include a service file; on the Pi it runs as a user
+SQLite; timelapse frames are JPEG files on disk. The repo does not include a service file; on the Pi it runs as a user
 systemd service.
 
 ## Wiring
@@ -30,6 +32,7 @@ systemd service.
 | ADS1115 AIN0–AIN3 | soil sensor analog outputs | The Pi has **no analog input**, so an ADC is required. Up to 4 probes. |
 | Soil sensor VCC | 1 (3V3) | Its onboard regulator accepts 3.3–5.5 V; output is 0–3 V. |
 | Soil sensor GND | 6 or 9 (GND) | |
+| Camera module | CSI/MIPI ribbon connector | Not a GPIO device. The Zero's connector takes the **narrow 22-pin** cable, so a Camera Module 3 needs the Zero-style ribbon (or the adapter in the box). |
 
 The I²C devices can share the bus (STEMMA QT cables where available). Their
 addresses: VEML7700 = `0x10`, AS7343 = `0x39`, ADS1115 = `0x48` by default
@@ -44,6 +47,28 @@ Each sensor (including the plug) has an explicit status: **ok**, **warning** (la
 read failed but a previous good reading exists), or **disconnected** (never read
 successfully). Warnings and disconnects appear as colored badges and in a banner at
 the top of the dashboard.
+
+### Camera module
+
+The camera is not on the I²C bus; it connects to the Pi's CSI ribbon connector.
+With `camera_auto_detect=1` in `/boot/firmware/config.txt` (the default on a
+current Raspberry Pi OS) the firmware loads the right overlay by itself. Check
+what the firmware sees:
+
+```sh
+rpicam-hello --list-cameras
+```
+
+A healthy Camera Module 3 shows up as `imx708`. `No cameras available!` means the
+ribbon is not seated, is in backwards, or the overlay did not load. plantpi
+reports exactly that message in the UI and keeps running; nothing else is
+affected. Until the module is fitted, run with `-camera=false` so the missing
+camera is not reported as a fault.
+
+Captures shell out to `rpicam-still` (the older `libcamera-still` is used if that
+is what is installed). There is no cgo camera binding here on purpose: the binary
+is cross-compiled with `CGO_ENABLED=0`, and the command-line tools come with
+Raspberry Pi OS.
 
 Enable I²C on the Pi before running:
 
@@ -93,6 +118,18 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 -spectrum-interval spectrum interval (default 5m)
 -soil-interval     soil moisture interval (default 5m)
 -history-interval  history row interval (default 1m)
+-camera            capture stills from the Pi camera module (default true)
+-camera-dir        directory holding the timelapse JPEGs (default frames)
+-camera-interval   time between timelapse frames (default 15m)
+-camera-keep       maximum frames to keep (default 2000; 0 = unlimited)
+-camera-max-age    discard frames older than this (default 336h = 14 days; 0 = never)
+-camera-width      capture width in pixels (default 1280)
+-camera-height     capture height in pixels (default 720)
+-camera-quality    JPEG quality 1..100 (default 85)
+-camera-warmup     warm-up before the shutter, for autofocus/exposure (default 2s)
+-camera-focus      autofocus mode: auto (default), manual or continuous
+-camera-rotation   rotate captures by 0 (default) or 180 degrees
+-camera-live-interval  shortest gap between live-view stills (default 5s)
 -db          SQLite settings/history file (default plantpi.db; empty disables both)
 -log-file    app log file (default plantpi.log; empty disables file logging)
 -log-max-mb  rotate the log file at this size (default 1)
@@ -107,6 +144,12 @@ For example, with two calibrated probes:
 ./plantpi -soil-names "Plant A,Plant B" -soil-dry "0.60,0.55" -soil-wet "2.80,2.90"
 ```
 
+A half-hourly timelapse kept for a month, stored outside the home directory:
+
+```sh
+./plantpi -camera-interval 30m -camera-max-age 720h -camera-dir /var/lib/plantpi/frames
+```
+
 ### Preview the dashboard locally
 
 To see the UI with realistic, changing data — but no hardware and no real WeMo
@@ -116,8 +159,10 @@ calls — run:
 go run . -demo -addr 127.0.0.1:8080 -db ""
 ```
 
-Then open <http://127.0.0.1:8080/>. Demo mode includes two intentionally broken
-probes so you can see the warning/disconnected states; pass `-demo-faults=false`
+Then open <http://127.0.0.1:8080/>. Demo mode also simulates the camera: the
+Camera tab shows a drawn scene whose plant grows, so the live view and the
+timelapse player can be used with no hardware. Demo mode includes two
+intentionally broken probes so you can see the warning/disconnected states; pass `-demo-faults=false`
 to show all probes healthy. Without `-demo`, running `go run .` here still works,
 but missing GPIO/I²C/WeMo devices are reported in the UI and JSON instead of
 crashing the server.
@@ -133,18 +178,24 @@ is still just one `go.mod`, and they are imported as `plantpi/internal/...`.
 | --- | --- |
 | `main` (root) | flags/config, sensor loop and snapshots, timer, WeMo plug, settings, HTTP handlers |
 | `internal/sensors` | hardware drivers: DHT12/DHT11, VEML7700, AS7343, ADS1115, and the I²C register helper |
+| `internal/camera` | camera capture (`rpicam-still`), the on-disk frame archive and its retention policy, and the synthetic demo camera |
 | `internal/store` | SQLite persistence: raw readings, hourly rollups, settings blob, history queries |
 | `internal/logging` | in-memory log tail for `/logs` and the size-capped `plantpi.log` writer |
 
 HTML templates stay in `templates/` and are embedded into the binary with
 `//go:embed`. Browser assets live in `static/` and are embedded the same way;
 `static/chart.umd.min.js` is a vendored Chart.js build (MIT), so the Pi needs no
-CDN or JavaScript build step.
+CDN or JavaScript build step. `static/camera.js` is a few dozen lines of plain
+browser JavaScript that refreshes the live still and plays the stored frames
+back.
 
 Two boundaries are deliberate:
 
 - `internal/sensors` knows nothing about the dashboard. It returns plain
   readings; `sampler_real.go` translates them into a `SensorSnapshot`.
+- `internal/camera` knows nothing about the dashboard either. It exposes a
+  `Device` interface with one `Capture` method, so the real camera, the demo
+  camera and the tests are interchangeable, and `camera_setup.go` picks one.
 - `internal/store` has its own `Reading`/`Soil`/`Point` types and stores
   settings as an opaque JSON blob. `persistence.go` converts between those and
   the app's live types, so the database layer does not depend on the web or
@@ -170,10 +221,37 @@ Open `http://zero.local:8080/`.
   human/plant bands: blue, green, red, far-red, and NIR. Each band is tagged with
   what people see and what plants use, and the raw channels (plus the broadband
   white count) stay under "Raw spectral channels and broadband total".
+- **Camera** (`/camera`) has a live view and the timelapse. The live view is a
+  still re-taken every few seconds rather than a video stream: on a Zero 2 W a
+  continuous MJPEG stream holds the camera pipeline and a core for as long as a
+  browser tab is open, which is the same CPU the sampling loop needs, so the
+  page polls a single JPEG endpoint that the server throttles
+  (`-camera-live-interval`). Below it, the stored frames play back with
+  play/pause, a scrubber and a speed selector, and **Capture a timelapse frame
+  now** adds one by hand. The camera gets the same ok/warning/disconnected
+  treatment as the sensors, and appears in `/status` and in the dashboard's
+  "Needs attention" list.
 - **History** is organized by view — **Climate** (temperature + humidity),
   **Light** (lux + broadband), **Spectrum** (the five bands), **Moisture** (all
   probes), and **Grow light** — with ranges from 24 hours to a year. Each series
   has hover tooltips, and a server-rendered summary shows latest/min/max/avg.
+
+### Timelapse frames on disk
+
+Frames are JPEG files in `-camera-dir` (`frames/` next to the binary by
+default), named `frame-YYYYMMDD-HHMMSS.jpg` so lexical order is chronological.
+They are deliberately not SQLite rows: the readings database lives on the same
+SD card, and a day of stills would dwarf it and slow every history query. A
+capture is written to a temporary file and renamed into place, so a half-written
+JPEG is never served and a failed capture leaves nothing behind.
+
+Retention runs after each capture: frames older than `-camera-max-age` go first,
+then the oldest frames above `-camera-keep`. At the defaults (15 min, 14 days,
+2000 frames) the archive settles at roughly 1300 frames — a few hundred MB at
+1280x720. The Camera tab shows the frame count and the size on disk.
+
+Only the timelapse interval is editable on `/config`; resolution, retention and
+the live-view throttle stay startup flags, like log rotation.
 
 ### History and logs
 
@@ -230,9 +308,12 @@ multiplexed by the Go runtime):
   re-open the plug on demand rather than blocking startup.
 - One `timer.Run` goroutine wakes every 10 s, plus an immediate check after each
   UI action. It only sends a WeMo command when the desired state changes.
+- One `camera.Run` goroutine takes a timelapse frame on the camera interval and
+  prunes the archive afterwards. Captures are serialized with the live view:
+  the camera stack allows one user at a time.
 
 Cadence defaults: air sensor 1 min, light level 1 min, spectrum 5 min, soil
-5 min, history row 1 min; scheduler every 10 s; web pages on each request. Demo
+5 min, history row 1 min, timelapse frame 15 min; scheduler every 10 s; web pages on each request. Demo
 mode uses 2 s for everything. All intervals are editable on `/config`. A DHT
 retry burst can stretch one sensor cycle beyond the nominal interval. I²C
 devices are initialized once at startup, so a missing device needs a restart to

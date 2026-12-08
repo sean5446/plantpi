@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera · plantpi</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 900px; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
+    h1 { margin-bottom: .2rem; }
+    h2 { margin-top: 0; font-size: 1.05rem; }
+    .muted { opacity: .7; font-size: .9rem; }
+    .small { font-size: .78rem; }
+    .card { border: 1px solid #8886; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
+    .dot { font-size: .8em; vertical-align: middle; }
+    .dot.connected { color: #2e7d32; }
+    .dot.warning { color: #ef6c00; }
+    .dot.disconnected { color: #c62828; }
+    .warnings { background: #ef6c0022; border: 1px solid #ef6c0066; border-radius: 10px; padding: .7rem 1rem; margin: 1rem 0; }
+    .warnings ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+    .shot { width: 100%; max-width: 100%; border-radius: 8px; background: #8882; display: block; aspect-ratio: 4 / 3; object-fit: contain; }
+    .facts { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin-top: .7rem; font-size: .85rem; }
+    .facts b { font-weight: 600; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0 0; font-size: .9rem; }
+    button { font-size: .95rem; padding: .45rem .8rem; cursor: pointer; }
+    input[type=range] { vertical-align: middle; }
+    .error { color: #c62828; }
+    .message { color: #2e7d32; }
+    .empty { opacity: .7; padding: 2rem 0; text-align: center; }
+    code { font-size: .9em; }
+  </style>
+  {{template "navstyles" .}}
+</head>
+<body>
+  <h1>Camera</h1>
+  {{template "nav" .}}
+  <div class="muted">{{.Now}}{{if .Demo}} &middot; demo mode: synthetic frames, no hardware{{end}}</div>
+
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Message}}<p class="message">{{.Message}}</p>{{end}}
+
+  {{if .Warnings}}
+  <div class="warnings">
+    <strong>Needs attention</strong>
+    <ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>
+  </div>
+  {{end}}
+
+  <div class="card">
+    <h2>
+      <span class="dot {{.Connection.Class}}" title="Camera — {{.Connection.Label}}" aria-label="Camera — {{.Connection.Label}}">{{.Connection.Glyph}}</span>
+      Live view
+    </h2>
+    {{if .Snapshot.Enabled}}
+      <img id="live" class="shot" alt="Live camera still" src="/camera/live.jpg">
+      <div class="facts">
+        <span><b>Device:</b> {{.Snapshot.Device}}</span>
+        <span><b>Refresh:</b> every {{.LiveEveryS}} s</span>
+        {{if .Snapshot.AgeSeconds}}<span><b>Last capture:</b> {{.Snapshot.AgeSeconds}} s ago</span>{{end}}
+      </div>
+      <p class="muted small">
+        The live view is a still re-taken every {{.LiveEveryS}} seconds rather than a video
+        stream: on a Pi Zero 2 W a continuous stream would hold a core for as long as this
+        tab stays open, starving the sensor loop.
+      </p>
+      <form method="post" action="/camera/capture" class="toolbar">
+        <button type="submit">Capture a timelapse frame now</button>
+      </form>
+    {{else}}
+      <p class="muted">Camera capture is turned off. Start plantpi without <code>-camera=false</code> to enable it.</p>
+    {{end}}
+  </div>
+
+  <div class="card">
+    <h2>Timelapse</h2>
+    <div class="facts">
+      <span><b>Frames:</b> {{.Snapshot.Frames}}</span>
+      <span><b>On disk:</b> {{.Size}}</span>
+      <span><b>Every:</b> {{.IntervalS}} s</span>
+      {{if .Span}}<span><b>Covering:</b> {{.Span}}</span>{{end}}
+      <span><b>Folder:</b> <code>{{.Snapshot.Dir}}</code></span>
+    </div>
+
+    <div id="player" hidden>
+      <img id="frame" class="shot" alt="Timelapse frame">
+      <div class="toolbar">
+        <button type="button" id="play">Play</button>
+        <input type="range" id="scrub" min="0" max="0" value="0" step="1" aria-label="Timelapse position">
+        <label class="small">Speed
+          <select id="speed">
+            <option value="2">2 fps</option>
+            <option value="6" selected>6 fps</option>
+            <option value="12">12 fps</option>
+            <option value="24">24 fps</option>
+          </select>
+        </label>
+        <span class="muted small" id="stamp"></span>
+      </div>
+    </div>
+    <p class="empty" id="no-frames">Loading frames…</p>
+
+    <p class="muted small">
+      Frames are JPEGs on disk, not database rows: the readings database lives on the same
+      SD card and a day of stills would dwarf it. Old frames are pruned by the
+      <code>-camera-keep</code> and <code>-camera-max-age</code> limits.
+    </p>
+  </div>
+
+  {{template "debug" .}}
+  <script src="/static/camera.js" data-live-seconds="{{.LiveEveryS}}" defer></script>
+</body>
+</html>

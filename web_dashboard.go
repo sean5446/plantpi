@@ -70,7 +70,7 @@ func (s *Server) view(r *http.Request) pageView {
 		LastEvent: timerSnap.LastEvent,
 	}
 
-	view.Warnings = buildWarnings(sensorSnap, plugSnap)
+	view.Warnings = appendCameraWarning(buildWarnings(sensorSnap, plugSnap), s.cameraSnapshot())
 
 	switch {
 	case timerSnap.Manual != nil:
