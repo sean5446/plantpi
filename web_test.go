@@ -441,3 +441,25 @@ func TestGrowLightDesiredOnlyShownOnMismatch(t *testing.T) {
 		t.Error("no mismatch left, so nothing should be switching")
 	}
 }
+
+// The camera reports an empty status when capture is turned off, and
+// -camera=false must not make the whole system read as a fault.
+func TestOverallStatusIgnoresDisabledHardware(t *testing.T) {
+	cases := []struct {
+		name   string
+		states []string
+		want   string
+	}{
+		{"camera off", []string{statusOK, statusOK, ""}, statusOK},
+		{"one dead beside a live one", []string{statusOK, statusDisconnected, ""}, statusWarning},
+		{"nothing has answered yet", []string{statusConnecting, statusConnecting, ""}, statusConnecting},
+		{"everything dead", []string{statusDisconnected, statusDisconnected, ""}, statusDisconnected},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := overallStatus(tc.states...); got != tc.want {
+				t.Fatalf("overallStatus(%q) = %q, want %q", tc.states, got, tc.want)
+			}
+		})
+	}
+}
