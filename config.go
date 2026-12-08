@@ -34,6 +34,19 @@ type Config struct {
 	Soil             []SoilConfig
 	Demo             bool
 	DemoFaults       bool
+
+	Camera          bool
+	CameraDir       string
+	CameraInterval  time.Duration
+	CameraKeep      int
+	CameraMaxAge    time.Duration
+	CameraWidth     int
+	CameraHeight    int
+	CameraQuality   int
+	CameraWarmup    time.Duration
+	CameraFocus     string
+	CameraRotation  int
+	CameraLiveEvery time.Duration
 }
 
 // configFlags holds the raw flag values before they are validated into Config.
@@ -60,6 +73,19 @@ type configFlags struct {
 	soilWet       *string
 	demo          *bool
 	demoFaults    *bool
+
+	camera          *bool
+	cameraDir       *string
+	cameraEvery     *time.Duration
+	cameraKeep      *int
+	cameraMaxAge    *time.Duration
+	cameraWidth     *int
+	cameraHeight    *int
+	cameraQuality   *int
+	cameraWarmup    *time.Duration
+	cameraFocus     *string
+	cameraRotation  *int
+	cameraLiveEvery *time.Duration
 }
 
 // newFlagSet registers every flag in one place, so --help and parsing can never
@@ -91,6 +117,18 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.soilWet = fs.String("soil-wet", "", "comma-separated wet-soil voltages, one per probe (default 3.0)")
 	f.demo = fs.Bool("demo", false, "use simulated sensors and plug (safe local preview, no hardware)")
 	f.demoFaults = fs.Bool("demo-faults", true, "in demo mode, show an example disconnected and stale probe")
+	f.camera = fs.Bool("camera", true, "capture stills from the Pi camera module")
+	f.cameraDir = fs.String("camera-dir", "frames", "directory holding the timelapse JPEGs")
+	f.cameraEvery = fs.Duration("camera-interval", 15*time.Minute, "how often to capture a timelapse frame")
+	f.cameraKeep = fs.Int("camera-keep", 2000, "maximum timelapse frames to keep (0 = unlimited)")
+	f.cameraMaxAge = fs.Duration("camera-max-age", 14*24*time.Hour, "discard timelapse frames older than this (0 = never)")
+	f.cameraWidth = fs.Int("camera-width", 1280, "capture width in pixels")
+	f.cameraHeight = fs.Int("camera-height", 720, "capture height in pixels")
+	f.cameraQuality = fs.Int("camera-quality", 85, "JPEG quality, 1..100")
+	f.cameraWarmup = fs.Duration("camera-warmup", 2*time.Second, "camera warm-up before the shutter fires, for autofocus and exposure")
+	f.cameraFocus = fs.String("camera-focus", "auto", "autofocus mode: auto, manual or continuous")
+	f.cameraRotation = fs.Int("camera-rotation", 0, "rotate captures by 0 or 180 degrees")
+	f.cameraLiveEvery = fs.Duration("camera-live-interval", 5*time.Second, "shortest gap between live-view stills, so an open browser tab cannot starve the sampling loop")
 	return fs, f
 }
 
@@ -101,8 +139,9 @@ func PrintHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: plantpi [flags]
 
 Monitors a Raspberry Pi plant setup: DHT12 air temperature/humidity, VEML7700
-light level, AS7343 spectrum, up to four ADS1115 soil probes, and a WeMo
-grow-light plug. The dashboard is served at http://<host>:8080/.
+light level, AS7343 spectrum, up to four ADS1115 soil probes, a Pi camera
+module and a WeMo grow-light plug. The dashboard is served at
+http://<host>:8080/.
 
 Flags accept either -name or --name. Durations use Go syntax, e.g. 30s, 5m, 1h.
 `)
@@ -115,6 +154,7 @@ Flags accept either -name or --name. Durations use Go syntax, e.g. 30s, 5m, 1h.
 		{"Sensors", []string{"pin", "dht", "i2c", "adc-addr"}},
 		{"Soil probes", []string{"soil-names", "soil-dry", "soil-wet"}},
 		{"Grow light", []string{"plug", "plug-kind", "plug-host"}},
+		{"Camera and timelapse", []string{"camera", "camera-dir", "camera-interval", "camera-keep", "camera-max-age", "camera-width", "camera-height", "camera-quality", "camera-warmup", "camera-focus", "camera-rotation", "camera-live-interval"}},
 		{"Sampling intervals", []string{"dht-interval", "light-interval", "spectrum-interval", "soil-interval", "history-interval"}},
 		{"Storage and logging", []string{"db", "log-file", "log-max-mb", "log-keep"}},
 	}
@@ -130,6 +170,7 @@ Examples:
   plantpi
   plantpi -soil-names "Basil,Mint" -soil-dry "2.68,2.60" -soil-wet "1.30,1.25"
   plantpi -demo -addr 127.0.0.1:8080 -db ""
+  plantpi -camera-interval 30m -camera-dir /var/lib/plantpi/frames -camera-keep 5000
 `)
 }
 
@@ -187,6 +228,24 @@ func LoadConfig(args []string) (Config, error) {
 	if *f.logFile != "" && (*f.logMaxMB < 1 || *f.logKeep < 1) {
 		return Config{}, fmt.Errorf("log rotation needs -log-max-mb >= 1 and -log-keep >= 1")
 	}
+	focus := strings.ToLower(strings.TrimSpace(*f.cameraFocus))
+	switch focus {
+	case "auto", "manual", "continuous":
+	default:
+		return Config{}, fmt.Errorf("bad -camera-focus %q (use auto, manual or continuous)", *f.cameraFocus)
+	}
+	if *f.cameraRotation != 0 && *f.cameraRotation != 180 {
+		return Config{}, fmt.Errorf("bad -camera-rotation %d (use 0 or 180)", *f.cameraRotation)
+	}
+	if *f.cameraQuality < 1 || *f.cameraQuality > 100 {
+		return Config{}, fmt.Errorf("bad -camera-quality %d (use 1..100)", *f.cameraQuality)
+	}
+	if *f.cameraWidth < 64 || *f.cameraHeight < 64 {
+		return Config{}, fmt.Errorf("camera capture size must be at least 64x64")
+	}
+	if *f.camera && strings.TrimSpace(*f.cameraDir) == "" {
+		return Config{}, fmt.Errorf("-camera-dir is required unless -camera=false")
+	}
 
 	cfg := Config{
 		Addr:             *f.addr,
@@ -209,12 +268,25 @@ func LoadConfig(args []string) (Config, error) {
 		Soil:             soil,
 		Demo:             *f.demo,
 		DemoFaults:       *f.demoFaults,
+
+		Camera:          *f.camera,
+		CameraDir:       *f.cameraDir,
+		CameraInterval:  *f.cameraEvery,
+		CameraKeep:      *f.cameraKeep,
+		CameraMaxAge:    *f.cameraMaxAge,
+		CameraWidth:     *f.cameraWidth,
+		CameraHeight:    *f.cameraHeight,
+		CameraQuality:   *f.cameraQuality,
+		CameraWarmup:    *f.cameraWarmup,
+		CameraFocus:     focus,
+		CameraRotation:  *f.cameraRotation,
+		CameraLiveEvery: *f.cameraLiveEvery,
 	}
 	if cfg.Demo {
 		// Keep the preview lively; real hardware uses the calmer defaults.
 		for _, iv := range []*time.Duration{
 			&cfg.DHTInterval, &cfg.LightInterval, &cfg.SpectrumInterval,
-			&cfg.SoilInterval, &cfg.HistoryInterval,
+			&cfg.SoilInterval, &cfg.HistoryInterval, &cfg.CameraInterval,
 		} {
 			if *iv > 2*time.Second {
 				*iv = 2 * time.Second

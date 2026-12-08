@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 
+	"plantpi/internal/camera"
 	"plantpi/internal/logging"
 	"plantpi/internal/store"
 )
@@ -54,6 +55,7 @@ type Server struct {
 	history  *store.Store
 	logs     *logging.Buffer
 	settings *settingsManager
+	camera   *camera.Camera
 	demo     bool
 	host     string
 	tmpl     *template.Template
@@ -86,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /logs", s.logsPage)
 	mux.HandleFunc("GET /logs.txt", s.logsText)
 	mux.HandleFunc("GET /healthz", s.healthz)
+	s.cameraRoutes(mux)
 	staticHandler := http.FileServer(http.FS(staticFS))
 	mux.Handle("GET /static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")

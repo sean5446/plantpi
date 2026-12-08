@@ -18,8 +18,8 @@ import (
 func testSettings(sensor *Sensor, timer *Timer) *settingsManager {
 	return newSettingsManager(Settings{
 		On: "18:00", Off: "23:00",
-		DHT: 2, Light: 2, Spectrum: 2, Soil: 2, History: 2,
-	}, nil, sensor, timer)
+		DHT: 2, Light: 2, Spectrum: 2, Soil: 2, History: 2, Camera: 2,
+	}, nil, sensor, timer, nil)
 }
 
 func newTestServer(t *testing.T) *Server {
@@ -191,7 +191,7 @@ func TestConfigPageUpdatesSettings(t *testing.T) {
 	form := url.Values{
 		"enabled": {"on"}, "on": {"06:30"}, "off": {"22:15"},
 		"dht_s": {"90"}, "light_s": {"45"}, "spectrum_s": {"300"},
-		"soil_s": {"600"}, "history_s": {"120"},
+		"soil_s": {"600"}, "history_s": {"120"}, "camera_s": {"900"},
 	}
 	recorder = httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/config", strings.NewReader(form.Encode()))
@@ -202,7 +202,7 @@ func TestConfigPageUpdatesSettings(t *testing.T) {
 	}
 
 	st := server.settings.Get()
-	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 {
+	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 || st.Camera != 900 {
 		t.Errorf("settings were not applied: %+v", st)
 	}
 	if got := server.sensor.(*Sensor).Intervals().DHT; got != 90*time.Second {

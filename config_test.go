@@ -101,3 +101,41 @@ func TestLoadConfigErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestCameraFlags(t *testing.T) {
+	cfg, err := LoadConfig([]string{
+		"-camera-dir", "/tmp/frames", "-camera-interval", "30m",
+		"-camera-keep", "500", "-camera-max-age", "72h", "-camera-rotation", "180",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CameraDir != "/tmp/frames" || cfg.CameraInterval != 30*time.Minute ||
+		cfg.CameraKeep != 500 || cfg.CameraMaxAge != 72*time.Hour || cfg.CameraRotation != 180 {
+		t.Errorf("camera config = %+v", cfg)
+	}
+	if !cfg.Camera {
+		t.Error("the camera should be on by default")
+	}
+
+	for _, args := range [][]string{
+		{"-camera-focus", "sideways"},
+		{"-camera-rotation", "90"},
+		{"-camera-quality", "0"},
+		{"-camera-width", "8"},
+		{"-camera-dir", ""},
+	} {
+		if _, err := LoadConfig(args); err == nil {
+			t.Errorf("LoadConfig%v was accepted", args)
+		}
+	}
+
+	// Demo mode speeds the timelapse up so a preview actually moves.
+	demo, err := LoadConfig([]string{"-demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if demo.CameraInterval > 2*time.Second {
+		t.Errorf("demo camera interval = %v, want it shortened", demo.CameraInterval)
+	}
+}

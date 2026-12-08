@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 	"time"
+
+	"plantpi/internal/camera"
 )
 
 // sensorStatus embeds the raw readings and adds both the per-channel spectrum
@@ -16,34 +18,37 @@ type sensorStatus struct {
 }
 
 type statusResponse struct {
-	Time     time.Time     `json:"time"`
-	Host     string        `json:"host"`
-	Demo     bool          `json:"demo"`
-	Status   string        `json:"status"`
-	Warnings []string      `json:"warnings"`
-	Sensor   sensorStatus  `json:"sensor"`
-	Plug     PlugSnapshot  `json:"plug"`
-	Schedule TimerSnapshot `json:"schedule"`
+	Time     time.Time       `json:"time"`
+	Host     string          `json:"host"`
+	Demo     bool            `json:"demo"`
+	Status   string          `json:"status"`
+	Warnings []string        `json:"warnings"`
+	Sensor   sensorStatus    `json:"sensor"`
+	Plug     PlugSnapshot    `json:"plug"`
+	Camera   camera.Snapshot `json:"camera"`
+	Schedule TimerSnapshot   `json:"schedule"`
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	sensorSnap := s.sensor.Snapshot()
 	plugSnap := s.plug.Snapshot()
+	cameraSnap := s.cameraSnapshot()
 	spectrum := buildSpectrum(sensorSnap)
 	bands := buildSpectrumBands(sensorSnap.Channels)
 	response := statusResponse{
 		Time:     time.Now(),
 		Host:     s.host,
 		Demo:     s.demo,
-		Status:   worstStatus(sensorSnap.Status, plugSnap.Status),
-		Warnings: buildWarnings(sensorSnap, plugSnap),
+		Status:   overallStatus(sensorSnap.Status, plugSnap.Status, cameraSnap.Status),
+		Warnings: appendCameraWarning(buildWarnings(sensorSnap, plugSnap), cameraSnap),
 		Sensor: sensorStatus{
 			SensorSnapshot: sensorSnap,
 			Spectrum:       spectrum,
 			Bands:          bands.Bands,
 		},
 		Plug:     plugSnap,
+		Camera:   cameraSnap,
 		Schedule: s.timer.Snapshot(),
 	}
 	if err := json.NewEncoder(w).Encode(response); err != nil {

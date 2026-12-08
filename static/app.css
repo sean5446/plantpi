@@ -107,8 +107,8 @@ summary { cursor: pointer; opacity: .8; }
 
 @media (max-width: 640px) {
   body { margin: 1rem auto; }
-  /* Fit all four tabs on one row at phone width. More specific than the rule
-     in nav.html so it wins regardless of which stylesheet loads last. */
+  /* Keep the tab row compact at phone width. More specific than the rule in
+     nav.html so it wins regardless of which stylesheet loads last. */
   nav.tabs { gap: .15rem; }
   nav.tabs a { padding: .45rem .55rem; font-size: .92rem; }
   h1 { font-size: 1.5rem; }

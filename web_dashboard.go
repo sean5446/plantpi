@@ -74,7 +74,7 @@ func (s *Server) view(r *http.Request) pageView {
 		LastEvent: timerSnap.LastEvent,
 	}
 
-	view.Warnings = buildWarnings(sensorSnap, plugSnap)
+	view.Warnings = appendCameraWarning(buildWarnings(sensorSnap, plugSnap), s.cameraSnapshot())
 
 	// desiredOn is nil when nothing is driving the light, which is different
 	// from wanting it off.

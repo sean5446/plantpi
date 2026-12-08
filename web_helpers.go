@@ -115,6 +115,8 @@ func connectionSummary(status string) connectionView {
 	switch status {
 	case statusOK:
 		label = "Every sensor is connected"
+	case statusConnecting:
+		label = "Waiting for the first reading from every sensor"
 	case statusWarning:
 		label = "At least one sensor is not responding"
 	default:
@@ -123,15 +125,36 @@ func connectionSummary(status string) connectionView {
 	return connectionView{Class: class, Glyph: glyph, Label: label}
 }
 
-func worstStatus(states ...string) string {
-	status := statusOK
+// overallStatus folds every device's status into the single one the header dot
+// and /status report. An empty state belongs to hardware that is switched off,
+// which is not a fault, so it is skipped. A device that has not answered yet is
+// still settling rather than broken, and one broken device beside others that
+// are still reporting is a warning, not a blackout.
+func overallStatus(states ...string) string {
+	var any, anyOK, anyConnecting, anyWarning, anyDown bool
 	for _, state := range states {
-		if state == statusDisconnected {
-			return statusDisconnected
+		switch state {
+		case "":
+			continue
+		case statusOK:
+			anyOK = true
+		case statusConnecting:
+			anyConnecting = true
+		case statusWarning:
+			anyWarning = true
+		default:
+			anyDown = true
 		}
-		if state == statusWarning {
-			status = statusWarning
-		}
+		any = true
 	}
-	return status
+	switch {
+	case !any, !anyConnecting && !anyWarning && !anyDown:
+		return statusOK
+	case !anyWarning && !anyDown:
+		return statusConnecting
+	case anyOK || anyWarning:
+		return statusWarning
+	default:
+		return statusDisconnected
+	}
 }

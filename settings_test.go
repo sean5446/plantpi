@@ -38,13 +38,13 @@ func TestSettingsFromForm(t *testing.T) {
 	form := url.Values{
 		"enabled": {"on"}, "on": {"06:30"}, "off": {"22:15"},
 		"dht_s": {"90"}, "light_s": {"45"}, "spectrum_s": {"300"},
-		"soil_s": {"600"}, "history_s": {"120"},
+		"soil_s": {"600"}, "history_s": {"120"}, "camera_s": {"900"},
 	}
 	st, err := settingsFromForm(form)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 {
+	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 || st.Camera != 900 {
 		t.Errorf("unexpected settings: %+v", st)
 	}
 	form.Set("dht_s", "1")
@@ -60,12 +60,12 @@ func TestLoadSettingsDefaults(t *testing.T) {
 	}
 	defer s.Close()
 
-	defaults := Settings{On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60}
+	defaults := Settings{On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60, Camera: 900}
 	if got := loadSettings(s, defaults); got != defaults {
 		t.Errorf("unset settings = %+v, want defaults", got)
 	}
 
-	want := Settings{Enabled: true, On: "06:00", Off: "22:00", DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120}
+	want := Settings{Enabled: true, On: "06:00", Off: "22:00", DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120, Camera: 600}
 	raw, err := json.Marshal(want)
 	if err != nil {
 		t.Fatal(err)
@@ -78,12 +78,20 @@ func TestLoadSettingsDefaults(t *testing.T) {
 	}
 
 	// Older databases may omit fields; those should come from the defaults.
+	// A database written before the camera existed has no camera_s at all, and
+	// a zero there would fail validation and stop plantpi from starting.
 	if err := s.SaveSettings([]byte(`{"on":"06:00"}`)); err != nil {
 		t.Fatal(err)
 	}
 	got := loadSettings(s, defaults)
 	if got.On != "06:00" || got.Off != defaults.Off || got.DHT != defaults.DHT {
 		t.Errorf("partial settings = %+v, want on=06:00 and other fields from defaults", got)
+	}
+	if got.Camera != defaults.Camera {
+		t.Errorf("camera interval = %d, want the default %d", got.Camera, defaults.Camera)
+	}
+	if err := got.Validate(); err != nil {
+		t.Errorf("settings from a pre-camera database do not validate: %v", err)
 	}
 }
 
@@ -93,12 +101,12 @@ func TestSettingsApply(t *testing.T) {
 	plug := NewPlugController(NewDemoPlugDriver(), "Demo WeMo Switch")
 	timer := NewTimer(plug)
 	settings := newSettingsManager(Settings{
-		On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60,
-	}, nil, sensor, timer)
+		On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60, Camera: 900,
+	}, nil, sensor, timer, nil)
 
 	want := Settings{
 		Enabled: true, On: "06:00", Off: "22:00",
-		DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120,
+		DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120, Camera: 600,
 	}
 	if err := settings.Apply(want); err != nil {
 		t.Fatal(err)

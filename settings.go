@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"plantpi/internal/camera"
 	"plantpi/internal/store"
 )
 
@@ -24,6 +25,7 @@ type Settings struct {
 	Spectrum int    `json:"spectrum_s"`
 	Soil     int    `json:"soil_s"`
 	History  int    `json:"history_s"`
+	Camera   int    `json:"camera_s"`
 }
 
 func defaultSettings(cfg Config) Settings {
@@ -42,6 +44,7 @@ func defaultSettings(cfg Config) Settings {
 		Spectrum: seconds(cfg.SpectrumInterval),
 		Soil:     seconds(cfg.SoilInterval),
 		History:  seconds(cfg.HistoryInterval),
+		Camera:   seconds(cfg.CameraInterval),
 	}
 }
 
@@ -54,7 +57,7 @@ func (st Settings) Validate() error {
 	}
 	for name, seconds := range map[string]int{
 		"air sensor": st.DHT, "light sensor": st.Light, "spectrum": st.Spectrum,
-		"soil": st.Soil, "history": st.History,
+		"soil": st.Soil, "history": st.History, "camera": st.Camera,
 	} {
 		if seconds < 2 || seconds > 86400 {
 			return fmt.Errorf("%s interval must be 2..86400 seconds", name)
@@ -76,6 +79,10 @@ func (st Settings) historyInterval() time.Duration {
 	return time.Duration(st.History) * time.Second
 }
 
+func (st Settings) cameraInterval() time.Duration {
+	return time.Duration(st.Camera) * time.Second
+}
+
 // settingsFromForm parses the /config form. Missing or malformed numbers are
 // errors rather than silently reverting to defaults.
 func settingsFromForm(form url.Values) (Settings, error) {
@@ -90,6 +97,7 @@ func settingsFromForm(form url.Values) (Settings, error) {
 	}{
 		{"dht_s", &st.DHT}, {"light_s", &st.Light}, {"spectrum_s", &st.Spectrum},
 		{"soil_s", &st.Soil}, {"history_s", &st.History},
+		{"camera_s", &st.Camera},
 	} {
 		value, err := strconv.Atoi(form.Get(field.name))
 		if err != nil {
@@ -108,12 +116,13 @@ type settingsManager struct {
 	store   *store.Store
 	sensor  *Sensor
 	timer   *Timer
+	camera  *camera.Camera
 	changed chan struct{}
 }
 
-func newSettingsManager(value Settings, st *store.Store, sensor *Sensor, timer *Timer) *settingsManager {
+func newSettingsManager(value Settings, st *store.Store, sensor *Sensor, timer *Timer, cam *camera.Camera) *settingsManager {
 	return &settingsManager{
-		value: value, store: st, sensor: sensor, timer: timer,
+		value: value, store: st, sensor: sensor, timer: timer, camera: cam,
 		changed: make(chan struct{}, 1),
 	}
 }
@@ -148,6 +157,9 @@ func (m *settingsManager) Apply(st Settings) error {
 	}
 	if m.sensor != nil {
 		m.sensor.SetIntervals(st.intervals())
+	}
+	if m.camera != nil {
+		m.camera.SetInterval(st.cameraInterval())
 	}
 	select {
 	case m.changed <- struct{}{}:

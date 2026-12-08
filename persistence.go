@@ -63,7 +63,7 @@ func loadSettings(st *store.Store, defaults Settings) Settings {
 	}{
 		{&settings.DHT, defaults.DHT}, {&settings.Light, defaults.Light},
 		{&settings.Spectrum, defaults.Spectrum}, {&settings.Soil, defaults.Soil},
-		{&settings.History, defaults.History},
+		{&settings.History, defaults.History}, {&settings.Camera, defaults.Camera},
 	} {
 		if *field.value == 0 {
 			*field.value = field.fallback

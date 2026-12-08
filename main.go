@@ -64,6 +64,8 @@ func main() {
 
 	reader := NewSensor(sampler, cfg.Soil)
 	timer := NewTimer(plugCtl)
+	cam := newCamera(cfg)
+	go logCameraDetection(ctx, cfg)
 
 	history, err := store.Open(cfg.DB)
 	if err != nil {
@@ -71,12 +73,13 @@ func main() {
 	}
 	defer history.Close()
 
-	settings := newSettingsManager(loadSettings(history, defaultSettings(cfg)), history, reader, timer)
+	settings := newSettingsManager(loadSettings(history, defaultSettings(cfg)), history, reader, timer, cam)
 	if err := settings.Apply(settings.Get()); err != nil {
 		log.Fatalf("settings: %v", err)
 	}
 	go reader.Run(ctx, settings.Get().intervals())
 	go timer.Run(ctx)
+	go cam.Run(ctx)
 	go runHistorySaver(ctx, settings, func() error {
 		return history.Save(persistReading(reader.Snapshot(), plugCtl.Snapshot()))
 	})
@@ -85,6 +88,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("web: %v", err)
 	}
+	web.SetCamera(cam)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
