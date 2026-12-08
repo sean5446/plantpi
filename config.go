@@ -119,9 +119,9 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.demoFaults = fs.Bool("demo-faults", true, "in demo mode, show an example disconnected and stale probe")
 	f.camera = fs.Bool("camera", true, "capture stills from the Pi camera module")
 	f.cameraDir = fs.String("camera-dir", "frames", "directory holding the timelapse JPEGs")
-	f.cameraEvery = fs.Duration("camera-interval", 15*time.Minute, "how often to capture a timelapse frame")
+	f.cameraEvery = fs.Duration("camera-interval", 4*time.Hour, "how often to capture a timelapse frame, while the grow light is on")
 	f.cameraKeep = fs.Int("camera-keep", 2000, "maximum timelapse frames to keep (0 = unlimited)")
-	f.cameraMaxAge = fs.Duration("camera-max-age", 14*24*time.Hour, "discard timelapse frames older than this (0 = never)")
+	f.cameraMaxAge = fs.Duration("camera-max-age", 365*24*time.Hour, "discard timelapse frames older than this (0 = never)")
 	f.cameraWidth = fs.Int("camera-width", 1280, "capture width in pixels")
 	f.cameraHeight = fs.Int("camera-height", 720, "capture height in pixels")
 	f.cameraQuality = fs.Int("camera-quality", 85, "JPEG quality, 1..100")
@@ -170,7 +170,7 @@ Examples:
   plantpi
   plantpi -soil-names "Basil,Mint" -soil-dry "2.68,2.60" -soil-wet "1.30,1.25"
   plantpi -demo -addr 127.0.0.1:8080 -db ""
-  plantpi -camera-interval 30m -camera-dir /var/lib/plantpi/frames -camera-keep 5000
+  plantpi -camera-interval 1h -camera-dir /var/lib/plantpi/frames -camera-keep 5000
 `)
 }
 

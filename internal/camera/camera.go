@@ -38,6 +38,12 @@ type Snapshot struct {
 	Dir        string     `json:"dir"`
 }
 
+// Gate decides whether a scheduled timelapse frame is worth taking. It returns
+// the reason when the answer is no, for the log. The hook exists so this
+// package stays ignorant of grow lights, schedules and plugs: the main package
+// supplies the question and the loop only asks it.
+type Gate func() (capture bool, why string)
+
 // Camera runs the timelapse loop and serves the live still. One capture at a
 // time: the camera stack allows a single user, so a live refresh arriving
 // during a timelapse capture waits rather than failing.
@@ -53,7 +59,10 @@ type Camera struct {
 
 	capMu sync.Mutex // one capture at a time, across live and timelapse
 
-	mu       sync.RWMutex
+	mu sync.RWMutex
+	// gate is consulted by the timelapse loop only. Nothing gates the live
+	// view or the Capture button: both are someone asking to see the plant now.
+	gate     Gate
 	snap     Snapshot
 	interval time.Duration
 	live     []byte
@@ -99,6 +108,34 @@ func (c *Camera) SetDeviceError(message string) {
 }
 
 func (c *Camera) Enabled() bool { return c.enabled }
+
+// SetGate installs the timelapse gate.
+func (c *Camera) SetGate(gate Gate) {
+	c.mu.Lock()
+	c.gate = gate
+	c.mu.Unlock()
+}
+
+// skipScheduled asks the gate whether this tick is worth a frame. The gate is
+// copied out before it is called: it reaches back into the main package for
+// the light schedule, and holding this camera's lock across that would tie two
+// unrelated locks together in one order here and the other order elsewhere.
+func (c *Camera) skipScheduled() (string, bool) {
+	c.mu.RLock()
+	gate := c.gate
+	c.mu.RUnlock()
+	if gate == nil {
+		return "", false
+	}
+	capture, why := gate()
+	if capture {
+		return "", false
+	}
+	if why == "" {
+		why = "not now"
+	}
+	return why, true
+}
 
 // LiveEvery is the live-view throttle, which the page uses as its refresh rate.
 func (c *Camera) LiveEvery() time.Duration { return c.liveMin }
@@ -263,6 +300,10 @@ func (c *Camera) Run(ctx context.Context) {
 	if !c.enabled {
 		return
 	}
+	// The first frame is deliberately not gated. It doubles as the startup
+	// check that the ribbon cable is seated, and it means the snapshot always
+	// has a last-capture time, so a camera idling through the dark hours is
+	// never mistaken for one that has stopped working.
 	if _, err := c.CaptureFrame(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		log.Printf("camera: first capture: %v", err)
 	}
@@ -276,6 +317,10 @@ func (c *Camera) Run(ctx context.Context) {
 		case <-c.changed:
 			ticker.Reset(c.Interval())
 		case <-ticker.C:
+			if why, skip := c.skipScheduled(); skip {
+				log.Printf("camera: skipping timelapse frame: %s", why)
+				continue
+			}
 			if _, err := c.CaptureFrame(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				log.Printf("camera: capture: %v", err)
 			}

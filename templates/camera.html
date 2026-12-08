@@ -60,7 +60,7 @@
     <div class="facts">
       <span><b>Frames:</b> {{.Snapshot.Frames}}</span>
       <span><b>On disk:</b> {{.Size}}</span>
-      <span><b>Every:</b> {{.IntervalS}} s</span>
+      <span><b>Every:</b> {{.IntervalS}} s while lit</span>
       {{if .Span}}<span><b>Covering:</b> {{.Span}}</span>{{end}}
       <span><b>Folder:</b> <code>{{.Snapshot.Dir}}</code></span>
     </div>
@@ -86,7 +86,9 @@
     <p class="muted small">
       Frames are JPEGs on disk, not database rows: the readings database lives on the same
       SD card and a day of stills would dwarf it. Old frames are pruned by the
-      <code>-camera-keep</code> and <code>-camera-max-age</code> limits.
+      <code>-camera-keep</code> and <code>-camera-max-age</code> limits. Frames are skipped
+      while the grow light is off, since a still taken in the dark is a black rectangle;
+      the button above ignores that and captures anyway.
     </p>
   </div>
 

@@ -70,3 +70,23 @@ func logCameraDetection(ctx context.Context, cfg Config) {
 		log.Printf("camera: detected %s", model)
 	}
 }
+
+// growLightGate skips timelapse frames while the grow light is meant to be
+// off. A frame taken in the dark is a black rectangle: it costs a capture, a
+// few hundred KB of SD card and a slot in the archive, and it makes the
+// finished timelapse flicker between lit and unlit.
+//
+// It reads the timer's desired state rather than the plug's actual one, so an
+// unreachable plug cannot stall the timelapse indefinitely. A nil desired
+// state means no schedule and no override are in force: plantpi has no opinion
+// about the light, so it is in no position to call the room dark, and the
+// frame is taken.
+func growLightGate(timer *Timer) camera.Gate {
+	return func() (bool, string) {
+		desired := timer.Snapshot().Desired
+		if desired == nil || *desired {
+			return true, ""
+		}
+		return false, "grow light is off"
+	}
+}

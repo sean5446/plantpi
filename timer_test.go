@@ -88,3 +88,49 @@ func TestSoilMoisturePercent(t *testing.T) {
 		t.Fatalf("soilMoisturePercent(-1) = %v, want 0", got)
 	}
 }
+
+// The timelapse is gated on the light schedule rather than on the plug's
+// actual state, so an unreachable plug cannot stall it indefinitely.
+func TestGrowLightGateFollowsTheSchedule(t *testing.T) {
+	timer := NewTimer(NewPlugController(NewDemoPlugDriver(), "Demo"))
+	gate := growLightGate(timer)
+
+	// No schedule and no override: plantpi has no opinion about the light, so
+	// it is in no position to call the room dark.
+	if capture, why := gate(); !capture {
+		t.Errorf("gate refused a frame with no schedule in force: %q", why)
+	}
+
+	off := false
+	timer.SetManual(&off)
+	capture, why := gate()
+	if capture {
+		t.Error("gate allowed a frame with the lights forced off")
+	}
+	if why == "" {
+		t.Error("gate gave no reason for skipping, so the log says nothing useful")
+	}
+
+	on := true
+	timer.SetManual(&on)
+	if capture, why := gate(); !capture {
+		t.Errorf("gate refused a frame with the lights forced on: %q", why)
+	}
+
+	timer.SetManual(nil)
+	if err := timer.SetWindow(true, "00:00", "23:59"); err != nil {
+		t.Fatal(err)
+	}
+	if capture, why := gate(); !capture {
+		t.Errorf("gate refused a frame inside the lit window: %q", why)
+	}
+
+	// A one-minute window that has almost certainly passed or not yet come.
+	stamp := time.Now().Add(90 * time.Minute)
+	if err := timer.SetWindow(true, stamp.Format("15:04"), stamp.Add(time.Minute).Format("15:04")); err != nil {
+		t.Fatal(err)
+	}
+	if capture, _ := gate(); capture {
+		t.Error("gate allowed a frame outside the lit window")
+	}
+}

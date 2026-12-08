@@ -44,6 +44,7 @@
       <label>Soil moisture <input type="number" name="soil_s" min="2" max="86400" value="{{.Settings.Soil}}" required> s</label>
       <label>History row <input type="number" name="history_s" min="2" max="86400" value="{{.Settings.History}}" required> s</label>
       <label>Timelapse frame <input type="number" name="camera_s" min="2" max="86400" value="{{.Settings.Camera}}" required> s</label>
+      <p class="muted small">Timelapse frames are skipped while the grow light is off, so a 4-hour gap under a 16-hour light window gives about four frames a day. The live view is unaffected.</p>
     </div>
 
     <button type="submit" class="save">Save settings</button>

@@ -65,6 +65,7 @@ func main() {
 	reader := NewSensor(sampler, cfg.Soil)
 	timer := NewTimer(plugCtl)
 	cam := newCamera(cfg)
+	cam.SetGate(growLightGate(timer))
 	go logCameraDetection(ctx, cfg)
 
 	history, err := store.Open(cfg.DB)

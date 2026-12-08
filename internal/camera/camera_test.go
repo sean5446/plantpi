@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -287,5 +288,55 @@ func TestCaptureErrorKeepsTheToolsMessage(t *testing.T) {
 	err := captureError(errors.New("exit status 1"), "[0:12:34.5] [1234] INFO Camera camera_manager.cpp:325\nNo cameras available!\n")
 	if err.Error() != "No cameras available!" {
 		t.Errorf("captureError = %q, want the plain tool message", err)
+	}
+}
+
+// A frame taken in the dark is a black rectangle, so the loop asks the gate
+// before each scheduled capture. The first frame is exempt: it is the startup
+// check that the camera works at all.
+func TestGateSkipsScheduledFramesButNotTheFirst(t *testing.T) {
+	fake := NewFake()
+	cam, archive := newTestCamera(t, fake)
+	cam.SetInterval(5 * time.Millisecond)
+
+	var dark atomic.Bool
+	dark.Store(true)
+	cam.SetGate(func() (bool, string) { return !dark.Load(), "grow light is off" })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { cam.Run(ctx); close(done) }()
+
+	// Long enough for many ticks; every one of them should be skipped.
+	time.Sleep(80 * time.Millisecond)
+	frames, err := archive.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 1 {
+		t.Fatalf("got %d frames while the light was off, want only the startup frame", len(frames))
+	}
+
+	dark.Store(false)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if frames, err = archive.List(); err == nil && len(frames) > 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if len(frames) < 2 {
+		t.Fatalf("got %d frames after the light came on, want the timelapse to resume", len(frames))
+	}
+}
+
+// Nothing gates a capture someone asked for by hand.
+func TestGateDoesNotBlockAnExplicitCapture(t *testing.T) {
+	cam, _ := newTestCamera(t, NewFake())
+	cam.SetGate(func() (bool, string) { return false, "grow light is off" })
+	if _, err := cam.CaptureFrame(context.Background()); err != nil {
+		t.Fatalf("explicit capture refused: %v", err)
 	}
 }

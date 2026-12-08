@@ -10,6 +10,7 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
   plug by host) through a small driver interface,
 - captures stills from a **Raspberry Pi camera module** (Camera Module 3 / IMX708
   and anything else `rpicam-still` supports) for a live view and a timelapse,
+  skipping frames while the grow light is off,
 - serves a dashboard with manual overrides, a settings page holding the daily
   light window, every sampling interval and the log tail, and composite history
   charts,
@@ -137,9 +138,9 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 -history-interval  history row interval (default 1m)
 -camera            capture stills from the Pi camera module (default true)
 -camera-dir        directory holding the timelapse JPEGs (default frames)
--camera-interval   time between timelapse frames (default 15m)
+-camera-interval   time between timelapse frames, while the grow light is on (default 4h)
 -camera-keep       maximum frames to keep (default 2000; 0 = unlimited)
--camera-max-age    discard frames older than this (default 336h = 14 days; 0 = never)
+-camera-max-age    discard frames older than this (default 8760h = 1 year; 0 = never)
 -camera-width      capture width in pixels (default 1280)
 -camera-height     capture height in pixels (default 720)
 -camera-quality    JPEG quality 1..100 (default 85)
@@ -284,9 +285,25 @@ capture is written to a temporary file and renamed into place, so a half-written
 JPEG is never served and a failed capture leaves nothing behind.
 
 Retention runs after each capture: frames older than `-camera-max-age` go first,
-then the oldest frames above `-camera-keep`. At the defaults (15 min, 14 days,
-2000 frames) the archive settles at roughly 1300 frames — a few hundred MB at
-1280x720. The Camera tab shows the frame count and the size on disk.
+then the oldest frames above `-camera-keep`. At the defaults (4 h, 1 year, 2000
+frames) a plant under a 16-hour light window yields about 4 frames a day, so the
+archive settles near 1460 frames — a few hundred MB at 1280x720, and about four
+minutes of timelapse at 6 fps. The defaults are sized for a plant rather than a
+weather station: a seedling does nothing worth seeing in fifteen minutes, and a
+fortnight of retention would throw away the growth you were filming.
+
+**Frames are skipped while the grow light is off.** A still taken in the dark is
+a black rectangle that costs a capture, a few hundred KB of SD card and a slot
+in the archive, and it makes the finished timelapse flicker. The gate reads the
+schedule's desired state, not the plug's actual one, so an unreachable plug
+cannot stall the timelapse; with no schedule enabled and no manual override,
+plantpi has no opinion about the light and every frame is taken. Two things are
+never gated: the live view and the **Capture a timelapse frame now** button, as
+both are someone asking to see the plant right now. Neither is the first frame
+after a restart — it doubles as the check that the ribbon cable is seated, and
+it keeps the camera from looking dead while it idles through the night.
+
+The Camera tab shows the frame count and the size on disk.
 
 Only the timelapse interval is editable on `/settings`; resolution, retention and
 the live-view throttle stay startup flags, like log rotation.
@@ -351,7 +368,8 @@ multiplexed by the Go runtime):
   the camera stack allows one user at a time.
 
 Cadence defaults: air sensor 1 min, light level 1 min, spectrum 5 min, soil
-5 min, history row 1 min, timelapse frame 15 min; scheduler every 10 s; web pages on each request. Demo
+5 min, history row 1 min, timelapse frame 4 h (skipped while the grow light is
+off); scheduler every 10 s; web pages on each request. Demo
 mode uses 2 s for everything. All intervals are editable on `/settings`. A DHT
 retry burst can stretch one sensor cycle beyond the nominal interval. I²C
 devices are initialized once at startup, so a missing device needs a restart to
