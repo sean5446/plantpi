@@ -101,7 +101,14 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.plugHost = fs.String("plug-host", "", "plug host/IP (required for every kind except wemo, which can discover by name)")
 	f.pin = fs.String("pin", "GPIO4", "DHT data GPIO name (physical pin 7 on a 40-pin Pi)")
 	f.dhtType = fs.String("dht", "dht12", "DHT sensor type: dht12 or dht11")
-	f.i2cBus = fs.String("i2c", "", "I2C bus name or number (empty = first available, usually /dev/i2c-1)")
+	// Pinned to bus 1 rather than left as "first available". Bus 1 is the
+	// GPIO header's bus on every Pi with a 40-pin header, and so is where
+	// these sensors are wired. "First available" means the lowest-numbered
+	// bus, which is stable right up until a camera is attached: the camera
+	// brings up /dev/i2c-0 for its own mux, periph then opens that instead,
+	// and every sensor starts reporting an I/O error at once while the
+	// wiring is untouched. Pass -i2c to override.
+	f.i2cBus = fs.String("i2c", "1", "I2C bus name or number (default 1, the GPIO header bus)")
 	f.adcAddrText = fs.String("adc-addr", "0x48", "ADS1115 I2C address for the soil probes (0x48 when ADDR is tied to GND)")
 	f.dhtEvery = fs.Duration("dht-interval", time.Minute, "how often to read air temperature/humidity")
 	f.lightEvery = fs.Duration("light-interval", time.Minute, "how often to read the VEML7700 light level")

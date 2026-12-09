@@ -139,3 +139,23 @@ func TestCameraFlags(t *testing.T) {
 		t.Errorf("demo camera interval = %v, want it shortened", demo.CameraInterval)
 	}
 }
+
+// The I2C bus is pinned rather than discovered. "First available" is the
+// lowest-numbered bus, and attaching a camera brings up /dev/i2c-0 for its own
+// mux, which would silently move every sensor onto an empty bus.
+func TestI2CBusDefaultsToTheHeaderBus(t *testing.T) {
+	cfg, err := LoadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.I2CBus != "1" {
+		t.Errorf("default I2C bus = %q, want \"1\"", cfg.I2CBus)
+	}
+	cfg, err = LoadConfig([]string{"-i2c", "/dev/i2c-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.I2CBus != "/dev/i2c-3" {
+		t.Errorf("overridden I2C bus = %q, want \"/dev/i2c-3\"", cfg.I2CBus)
+	}
+}

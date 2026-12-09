@@ -75,6 +75,29 @@ reports exactly that message in the UI and keeps running; nothing else is
 affected. Until the module is fitted, run with `-camera=false` so the missing
 camera is not reported as a fault.
 
+The camera also needs GPU memory. `gpu_mem=16` is a reasonable setting for a
+headless board and a tempting one on a 512MB Zero 2 W, but the VideoCore
+firmware cannot start its VCHI services that low, so `bcm2835-isp` registers no
+device nodes and libcamera has no ISP to attach the sensor to. Set
+`gpu_mem=128` in `/boot/firmware/config.txt` and reboot. The symptom is easy to
+misread: `rpicam-still` reports either `No cameras available!` or the
+bewildering `rpicam-apps currently only supports the Raspberry Pi platforms`,
+neither of which points at memory. Confirm it from the boot log rather than
+from the error:
+
+```sh
+vcgencmd get_mem gpu                     # want 128M, not 16M
+dmesg | grep -E 'vc_sm|mmal|isp'         # want "installed successfully"
+ls /dev/video*                           # want video10-16, not just video0/1
+```
+
+A working stack registers `/dev/video13`-`/dev/video16` for the ISP. If all you
+have is `video0` and `video1`, the sensor is found but the ISP is not, and the
+GPU split is the first thing to check. Note that the kernel module bound to the
+CSI port is `bcm2835_unicam_legacy` on a current Raspberry Pi OS, and that is
+correct — "legacy" names the older source location, not a deprecated mode.
+Blacklisting it leaves the port with no driver at all.
+
 Captures shell out to `rpicam-still` (the older `libcamera-still` is used if that
 is what is installed). There is no cgo camera binding here on purpose: the binary
 is cross-compiled with `CGO_ENABLED=0`, and the command-line tools come with
@@ -88,6 +111,14 @@ sudo reboot
 ```
 
 Confirm with `i2cdetect -y 1` (from `i2c-tools`) that `10`, `39`, and `48` show up.
+
+The bus number matters more than it looks. These sensors sit on bus 1, the GPIO
+header's bus, and that is what `-i2c` defaults to. Attaching a camera brings up
+`/dev/i2c-0` for the sensor's own mux, so anything that opens "the first
+available bus" lands on an empty one and reports an I/O error from every device
+at once, with the wiring untouched. A sudden, total sensor failure right after
+the camera starts working is this, not a loose wire — check `ls /dev/i2c-*`
+before re-seating anything.
 If the Go process reports permission errors on `/dev/gpiochip0` or `/dev/i2c-1`,
 add its user to the `gpio` and `i2c` groups (then log out/in), or run it with `sudo`.
 
@@ -126,7 +157,7 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 -plug-host plug host/IP; required for every kind except wemo
 -pin       DHT data pin name (default GPIO4)
 -dht       dht12 (default) or dht11
--i2c       I2C bus name/number (default: first available, usually /dev/i2c-1)
+-i2c       I2C bus name/number (default 1, the GPIO header bus)
 -adc-addr  ADS1115 I2C address for the soil probes (default 0x48)
 -soil-names  comma-separated probe names for AIN0..AIN3 (default soil1..soil4)
 -soil-dry    comma voltages measured in dry soil, one per probe (default 0.0)
