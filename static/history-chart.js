@@ -84,9 +84,24 @@
         : {},
     },
   };
+  // The server says what range each axis should be read against, so a still
+  // room does not get drawn as a storm. These are suggestedMin/suggestedMax
+  // rather than min/max on purpose: Chart.js widens an axis whose data runs
+  // past them, so framing the chart can never hide a reading.
+  function frame(scale, min, max) {
+    if (typeof min === 'number') {
+      scale.suggestedMin = min;
+    }
+    if (typeof max === 'number') {
+      scale.suggestedMax = max;
+    }
+  }
+
   if (payload.y_onoff) {
     scales.y.min = 0;
     scales.y.max = 1;
+  } else {
+    frame(scales.y, payload.y_min, payload.y_max);
   }
   if (hasRightAxis) {
     scales.y1 = {
@@ -94,6 +109,7 @@
       title: payload.y1_unit ? { display: true, text: payload.y1_unit } : { display: false },
       grid: { drawOnChartArea: false },
     };
+    frame(scales.y1, payload.y1_min, payload.y1_max);
   }
 
   new Chart(canvas, {

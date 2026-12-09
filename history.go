@@ -58,6 +58,10 @@ type historySeries struct {
 	Step     bool
 	OnOff    bool
 	Decimals int
+	// SuggestedMin and SuggestedMax frame the axis this series is read
+	// against. Both are optional, and both are suggestions: see axisFraming.
+	SuggestedMin *float64
+	SuggestedMax *float64
 }
 
 type historyPageView struct {
@@ -102,7 +106,44 @@ type chartPayload struct {
 	YUnit  string        `json:"y_unit,omitempty"`
 	Y1Unit string        `json:"y1_unit,omitempty"`
 	YOnOff bool          `json:"y_onoff,omitempty"`
+	YMin   *float64      `json:"y_min,omitempty"`
+	YMax   *float64      `json:"y_max,omitempty"`
+	Y1Min  *float64      `json:"y1_min,omitempty"`
+	Y1Max  *float64      `json:"y1_max,omitempty"`
 }
+
+// axisFraming is the range a metric should be read against, independent of the
+// readings that happen to be on screen.
+//
+// An axis fitted to its data makes a still room look like a storm: three
+// degrees of overnight drift fills the whole plot, and a glance reads it as a
+// crisis. Framing each metric against a range it is meaningfully measured in
+// restores the sense of scale that autoscaling throws away.
+//
+// How a metric is framed depends on whether its zero means anything. Zero
+// Fahrenheit is an arbitrary point on an arbitrary scale and no plant cares
+// about it, so temperature gets a window either side of room temperature
+// instead. Percentages, lux and raw counts are ratio quantities whose zero is
+// a real value -- no light, no water -- so they are anchored there, and a
+// light chart that silently starts at 400 lux no longer hides how much light
+// is actually falling on the plant.
+//
+// These are suggestions rather than limits. Chart.js widens an axis whose data
+// runs past them, so a genuine heatwave or a dead probe is still drawn in
+// full. Nothing here can clip a reading out of view.
+var (
+	tempMin, tempMax       = framing(60, 90) // °F, the comfortable indoor span
+	percentMin, percentMax = framing(0, 100) // humidity and soil, the full domain
+	countMin, countMax     = floorAt(0)      // lux, white, spectral counts
+)
+
+// framing and floorAt build the optional bounds above. A nil bound means "no
+// opinion", which is why these are pointers: an anchor at zero has to be
+// distinguishable from no anchor at all. floorAt leaves the top open, for
+// quantities like lux that have no natural ceiling to draw.
+func framing(min, max float64) (*float64, *float64) { return &min, &max }
+
+func floorAt(min float64) (*float64, *float64) { return &min, nil }
 
 func metricView(metric string) string {
 	switch {
@@ -201,13 +242,17 @@ func (s *Server) historySeries(view string) ([]historySeries, error) {
 	switch view {
 	case "climate":
 		return []historySeries{
-			{Metric: "temp", Label: "Temperature", Unit: "°F", Color: "#e65100", Axis: "y", Decimals: 1},
-			{Metric: "humidity", Label: "Humidity", Unit: "%", Color: "#1565c0", Axis: "y1", Decimals: 1},
+			{Metric: "temp", Label: "Temperature", Unit: "°F", Color: "#e65100", Axis: "y", Decimals: 1,
+				SuggestedMin: tempMin, SuggestedMax: tempMax},
+			{Metric: "humidity", Label: "Humidity", Unit: "%", Color: "#1565c0", Axis: "y1", Decimals: 1,
+				SuggestedMin: percentMin, SuggestedMax: percentMax},
 		}, nil
 	case "light":
 		return []historySeries{
-			{Metric: "lux", Label: "Lux (human-weighted)", Unit: "lux", Color: "#f9a825", Axis: "y", Decimals: 0},
-			{Metric: "white", Label: "White (broadband)", Unit: "counts", Color: "#546e7a", Axis: "y1", Decimals: 0},
+			{Metric: "lux", Label: "Lux (human-weighted)", Unit: "lux", Color: "#f9a825", Axis: "y", Decimals: 0,
+				SuggestedMin: countMin, SuggestedMax: countMax},
+			{Metric: "white", Label: "White (broadband)", Unit: "counts", Color: "#546e7a", Axis: "y1", Decimals: 0,
+				SuggestedMin: countMin, SuggestedMax: countMax},
 		}, nil
 	case "spectrum":
 		defs := make([]historySeries, 0, len(spectralBands))
@@ -216,6 +261,7 @@ func (s *Server) historySeries(view string) ([]historySeries, error) {
 			defs = append(defs, historySeries{
 				Band: &band, Label: band.Label, Unit: "counts",
 				Color: band.Color, Axis: "y", Decimals: 0,
+				SuggestedMin: countMin, SuggestedMax: countMax,
 			})
 		}
 		return defs, nil
@@ -229,6 +275,7 @@ func (s *Server) historySeries(view string) ([]historySeries, error) {
 			defs = append(defs, historySeries{
 				Metric: "soil:#" + strconv.Itoa(probe.Channel), Label: probe.Name, Unit: "%",
 				Color: seriesColors[i%len(seriesColors)], Axis: "y", Decimals: 1,
+				SuggestedMin: percentMin, SuggestedMax: percentMax,
 			})
 		}
 		return defs, nil
@@ -305,12 +352,34 @@ func (s *Server) historyChart(defs []historySeries, rng historyRange) (chartPayl
 
 	payload.YUnit = axisUnit(defs, "y")
 	payload.Y1Unit = axisUnit(defs, "y1")
+	payload.YMin, payload.YMax = axisFraming(defs, "y")
+	payload.Y1Min, payload.Y1Max = axisFraming(defs, "y1")
 	for _, def := range defs {
 		if def.OnOff {
 			payload.YOnOff = true
 		}
 	}
 	return payload, stats, hasData, nil
+}
+
+// axisFraming folds the hints of every series sharing an axis into one pair.
+// Series on one axis share a unit, so in practice their hints already agree;
+// taking the widest pair is simply the combination that cannot crop a series
+// the others did not expect.
+func axisFraming(defs []historySeries, axis string) (*float64, *float64) {
+	var min, max *float64
+	for _, def := range defs {
+		if def.Axis != axis {
+			continue
+		}
+		if def.SuggestedMin != nil && (min == nil || *def.SuggestedMin < *min) {
+			min = def.SuggestedMin
+		}
+		if def.SuggestedMax != nil && (max == nil || *def.SuggestedMax > *max) {
+			max = def.SuggestedMax
+		}
+	}
+	return min, max
 }
 
 func axisUnit(defs []historySeries, axis string) string {

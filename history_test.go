@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -203,4 +204,126 @@ func TestBuildStatsForGrowLight(t *testing.T) {
 	if stats.Avg != "50% on" {
 		t.Errorf("grow light average = %q, want 50%% on", stats.Avg)
 	}
+}
+
+// Charts are framed against a fixed range so a still room is not drawn as a
+// storm. The framing has to reach the browser per axis, and it has to be a
+// suggestion rather than a limit.
+func TestHistoryChartFramesAxesAgainstFixedRanges(t *testing.T) {
+	server := &Server{}
+	for _, tc := range []struct {
+		view         string
+		yMin, yMax   *float64
+		y1Min, y1Max *float64
+	}{
+		// Temperature is a window either side of room temperature; humidity on
+		// the right-hand axis gets the full percentage domain.
+		{"climate", tempMin, tempMax, percentMin, percentMax},
+		// Light is anchored at zero and left open at the top.
+		{"light", countMin, nil, countMin, nil},
+		// Every spectral band shares one anchored-at-zero axis.
+		{"spectrum", countMin, nil, nil, nil},
+	} {
+		defs, err := server.historySeries(tc.view)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.view, err)
+		}
+		gotYMin, gotYMax := axisFraming(defs, "y")
+		gotY1Min, gotY1Max := axisFraming(defs, "y1")
+		for _, got := range []struct {
+			name      string
+			got, want *float64
+		}{
+			{"y min", gotYMin, tc.yMin},
+			{"y max", gotYMax, tc.yMax},
+			{"y1 min", gotY1Min, tc.y1Min},
+			{"y1 max", gotY1Max, tc.y1Max},
+		} {
+			if !sameBound(got.got, got.want) {
+				t.Errorf("%s %s = %s, want %s", tc.view, got.name, showBound(got.got), showBound(got.want))
+			}
+		}
+	}
+}
+
+// The grow light draws On/Off against a fixed 0..1 axis of its own, so it must
+// not pick up a numeric framing that would fight with it.
+func TestGrowLightChartCarriesNoFraming(t *testing.T) {
+	server := &Server{}
+	defs, err := server.historySeries("grow-light")
+	if err != nil {
+		t.Fatal(err)
+	}
+	min, max := axisFraming(defs, "y")
+	if min != nil || max != nil {
+		t.Errorf("grow light framing = %s..%s, want none", showBound(min), showBound(max))
+	}
+}
+
+// Framing must never crop a reading: readings far outside the suggested range
+// still reach the browser, which widens the axis to fit them.
+func TestFramingDoesNotClipOutlyingReadings(t *testing.T) {
+	history, err := store.Open(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+
+	// A cold snap well below the suggested floor, and a heatwave above its ceiling.
+	for i, tempF := range []float64{41, 103} {
+		reading := store.Reading{
+			Time:         time.Now().Add(-time.Duration(i) * time.Minute),
+			TemperatureF: tempF,
+			HumidityPct:  40,
+		}
+		if err := history.Save(reading); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	server := &Server{history: history}
+	rng, _ := rangeByKey("24h")
+	defs, err := server.historySeries("climate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _, hasData, err := server.historyChart(defs, rng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasData {
+		t.Fatal("no data charted")
+	}
+	if payload.YMin == nil || *payload.YMin != 60 || payload.YMax == nil || *payload.YMax != 90 {
+		t.Fatalf("temperature framing = %s..%s, want 60..90", showBound(payload.YMin), showBound(payload.YMax))
+	}
+	var low, high bool
+	for _, value := range payload.Series[0].Data {
+		if value == nil {
+			continue
+		}
+		if *value < 60 {
+			low = true
+		}
+		if *value > 90 {
+			high = true
+		}
+	}
+	if !low || !high {
+		t.Error("readings outside the framing were not sent to the chart")
+	}
+}
+
+func sameBound(got, want *float64) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
+func showBound(value *float64) string {
+	if value == nil {
+		return "none"
+	}
+	return strconv.FormatFloat(*value, 'f', -1, 64)
 }
