@@ -25,6 +25,7 @@ run:
 
 test:
 	go test ./...
+	bash deploy/setup-system_test.sh
 
 clean:
 	rm -rf dist

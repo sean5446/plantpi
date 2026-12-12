@@ -3,7 +3,6 @@ package sensors
 import (
 	"fmt"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"periph.io/x/conn/v3/gpio"
@@ -11,20 +10,23 @@ import (
 	"periph.io/x/host/v3"
 )
 
-// DHT reads a DHT12 (or DHT11) over the single-wire protocol. The bit
-// decoder is deliberately tolerant: real sensors and busy Pi CPUs occasionally
+// DHT reads an AM2302/DHT22 (or DHT11) over the single-wire protocol. The bit
+// decoder is deliberately tolerant: real sensors and busy CPUs occasionally
 // stretch a pulse past the textbook 26/70 us, and a bad frame is retried rather
 // than thrown away as a whole.
 type DHT struct {
 	pin      gpio.PinIO
-	dht12    bool
+	kind     string
 	lastRead time.Time
 }
 
 func NewDHT(pinName, kind string) (*DHT, error) {
-	kind = strings.ToLower(strings.TrimSpace(kind))
-	if kind != "dht12" && kind != "dht11" {
-		return nil, fmt.Errorf("unknown DHT type %q (use dht12 or dht11)", kind)
+	kind, err := NormalizeAirKind(kind)
+	if err != nil {
+		return nil, err
+	}
+	if AirKindIsI2C(kind) {
+		return nil, fmt.Errorf("%s is not a one-wire sensor", kind)
 	}
 	if _, err := host.Init(); err != nil {
 		return nil, fmt.Errorf("host init: %w", err)
@@ -38,12 +40,16 @@ func NewDHT(pinName, kind string) (*DHT, error) {
 	}
 	return &DHT{
 		pin:      pin,
-		dht12:    kind == "dht12",
+		kind:     kind,
 		lastRead: time.Now().Add(-time.Second),
 	}, nil
 }
 
 func (d *DHT) Close() error { return d.pin.Out(gpio.High) }
+
+// Describe names the part and the pin it is bit-banged on, since on a
+// one-wire sensor the pin is half of what can be wrong.
+func (d *DHT) Describe() string { return d.kind + " on " + d.pin.Name() }
 
 type dhtEdge struct {
 	level gpio.Level
@@ -117,21 +123,35 @@ func (d *DHT) read() (humidity, temperature float64, err error) {
 			b[i/8]++
 		}
 	}
+	return decodeDHT(b, d.kind)
+}
+
+// decodeDHT turns the five bytes off the wire into readings. Split out from
+// the edge capture above because the capture needs a sensor and a microsecond
+// clock, while this needs neither and carries all of the arithmetic that can
+// be silently wrong.
+func decodeDHT(b [5]uint8, kind string) (humidity, temperature float64, err error) {
+	// The checksum is the low byte of the sum, so uint8 arithmetic wrapping
+	// here is the specified behaviour rather than an overflow.
 	if sum := b[0] + b[1] + b[2] + b[3]; sum != b[4] {
 		return 0, 0, fmt.Errorf("DHT checksum %02x != %02x", sum, b[4])
 	}
-
-	rawH := uint16(b[0])<<8 | uint16(b[1])
-	rawT := uint16(b[2])<<8 | uint16(b[3])
-	if d.dht12 { // tenths of a unit, with a sign bit on temperature
+	switch kind {
+	case KindDHT11:
+		// Whole units in the integer bytes; the decimal bytes are zero.
+		humidity, temperature = float64(b[0]), float64(b[2])
+	default:
+		// Tenths, as 16-bit words, with the sign in the temperature's top bit.
+		rawH := uint16(b[0])<<8 | uint16(b[1])
+		rawT := uint16(b[2])<<8 | uint16(b[3])
 		humidity = float64(rawH) / 10
 		temperature = float64(rawT&0x7fff) / 10
 		if rawT&0x8000 != 0 {
 			temperature = -temperature
 		}
-	} else { // DHT11 uses whole bytes; the high byte is the integer part
-		humidity, temperature = float64(b[0]), float64(b[2])
 	}
+	// The range check is the backstop against decoding a frame as the wrong
+	// format: a swapped encoding usually lands far outside these bounds.
 	if humidity < 0 || humidity > 100 || temperature < -40 || temperature > 80 {
 		return 0, 0, fmt.Errorf("DHT values out of range: %.1f%% / %.1fC", humidity, temperature)
 	}

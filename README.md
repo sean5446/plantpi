@@ -2,8 +2,8 @@
 
 A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
 
-- reads a **DHT12** (temperature + humidity) on **physical pin 7 / BCM GPIO4**
-  (`-dht dht11` selects a DHT11 instead),
+- reads an **AM2302/DHT22** (temperature + humidity) on **physical pin 7 /
+  BCM GPIO4**, with a DHT11 or an I²C SHT4x selectable instead (`-air`),
 - reads a **VEML7700** lux sensor, an **AS7343** 14-channel spectral sensor, and up
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
 - controls a **smart plug** (WeMo by SSDP discovery or host/IP, or a Tasmota
@@ -25,9 +25,9 @@ systemd service.
 
 | Device | Pi Zero W pin | Notes |
 | --- | --- | --- |
-| DHT12 VCC | 1 (3V3) | Do **not** use 5 V on the GPIO. |
-| DHT12 GND | 6 (GND) | |
-| DHT12 DATA | 7 (GPIO4) | Needs a 4.7 kΩ pull-up to 3V3 unless your breakout has one. |
+| AM2302 VCC | 1 (3V3) | Do **not** use 5 V on the GPIO. |
+| AM2302 GND | 6 (GND) | |
+| AM2302 DATA | 7 (GPIO4) | Needs a 4.7 kΩ pull-up to 3V3 unless your breakout has one. |
 | VEML7700 / AS7343 SDA | 3 (GPIO2) | STEMMA QT / Qwiic cable. |
 | VEML7700 / AS7343 SCL | 5 (GPIO3) | STEMMA QT / Qwiic cable. |
 | VEML7700 / AS7343 / ADS1115 VCC | 1 (3V3) | |
@@ -65,6 +65,66 @@ clear per-attempt signal. The overall `status` is `ok` when everything reads,
 `connecting` while nothing has failed yet, `warning` when something still
 reads, and `disconnected` only when nothing does. Warnings and disconnects appear as colored badges and in a banner at
 the top of the dashboard.
+
+### Air temperature and humidity
+
+Three parts are supported, selected with `-air`:
+
+| `-air` | Part | Bus | Notes |
+|---|---|---|---|
+| `am2302` (default) | AM2302 / DHT22 | one-wire GPIO | aliases: `dht22` |
+| `dht11` | DHT11 | one-wire GPIO | whole units only, ±2 °C |
+| `sht4x` | Sensirion SHT40/41/45 | I²C `0x44` | aliases: `sht40`, `sht41`, `sht45` |
+
+A sensor is named here for **the frame it puts on the wire**, not for what is
+printed on its case, and that distinction is load-bearing. The AM2302 sends
+humidity and temperature as 16-bit counts of tenths, so 30.2% arrives as
+`0x012E`. A DHT11 sends whole units in the integer bytes. Decode one as the
+other and you do not get an error: you get plausible-looking numbers that are
+wrong, which is the worst way for a sensor to fail. The checksum passes either
+way -- it is computed over the same bytes -- so the only backstop is the range
+check, and a mis-decode has to land outside 0-100% or -40..80 °C to be caught.
+
+`-air dht12` is **rejected on purpose**. A DHT12 puts an integer byte and a
+decimal byte on the wire, which is neither format above, and this project has
+no decoder for it that has been checked against real hardware. Refusing at
+startup is better than reporting numbers nobody has reason to trust. (If you
+have a DHT12 and want it supported, its I²C mode at `0x5C` is the easier and
+more reliable half to implement -- but note that it needs SCL wired to the bus
+clock rather than tied to ground, which is what selects one-wire mode.)
+
+`-dht` still works as an alias for `-air`, so existing unit files keep running.
+It is deprecated because the air sensor may now be an I²C part that is not a
+DHT at all.
+
+#### Which to fit
+
+On a Raspberry Pi, the AM2302 is fine and it is what this project was built
+around.
+
+**On any other board, prefer the SHT4x.** Bit-banging the one-wire protocol
+means telling 26 µs and 70 µs pulses apart from userspace, which works on a Pi
+because periph memory-maps the GPIO registers. periph only does that for a
+handful of SoCs -- `bcm283x`, `allwinner` A20/A64/R8, `am335x` -- and on
+anything else it falls back to a syscall per sample through the GPIO character
+device, which is roughly 1-3 µs per read before any scheduler jitter. That is
+not hopeless, but it is not something to rely on. The SHT4x has no timing
+requirement at all, is more accurate than any DHT, and CRC-checks every
+reading, so a marginal bus fails loudly instead of returning a plausible wrong
+number.
+
+Adding another part means implementing `sensors.AirSensor` (three methods) and
+adding a line to `airKinds`. Nothing outside `internal/sensors` knows which
+sensor is fitted.
+
+#### A note on `-pin`
+
+`GPIO4` is a Broadcom name, and only means anything on a Pi. On another board,
+`periph` registers whatever the kernel exposes through the GPIO character
+device, and only for lines the kernel has actually named -- many device trees
+name none, in which case there is nothing to select by name at all. Check what
+is available before assuming, with `gpioinfo` from `libgpiod`, and prefer the
+I²C sensor if the answer is unhelpful.
 
 ### Camera module
 
@@ -147,14 +207,39 @@ Check what the kernel found with `ls /dev/video*` and
 shows it on the dashboard, so a working webcam appears as something like
 "HD Pro Webcam C920 (/dev/video0)" rather than as the name of the tool.
 
-Enable I²C on the Pi before running:
+Enable I²C before running. On Raspberry Pi OS:
 
 ```sh
 sudo raspi-config nonint do_i2c 0
 sudo reboot
 ```
 
-Confirm with `i2cdetect -y 1` (from `i2c-tools`) that `10`, `39`, and `48` show up.
+On Armbian (Orange Pi and other Allwinner boards) there is no `config.txt` and
+no `raspi-config`. The device tree is configured in `/boot/armbianEnv.txt`
+instead, which needs the SoC prefix and the overlay named separately:
+
+```text
+overlay_prefix=sun50i-h616
+overlays=i2c1-pi
+```
+
+`i2c1-pi` is the overlay for header pins 3 and 5 on the H616/H618 boards.
+Check the line by hand after using `armbian-config`, which is
+[known to write the SoC prefix into the overlay name](https://forum.armbian.com/topic/41365-orange-pi-zero-2w-overlay-i2c-spi-help/) --
+after which the overlay silently does not load and every I²C sensor is simply
+absent.
+
+Then confirm with `i2cdetect` (from `i2c-tools`) that `10`, `39`, and `48` show
+up. **Check which bus they are on rather than assuming**: the `/dev/i2c-N`
+number [does not reliably follow the overlay name](https://forum.armbian.com/topic/50954-i2c-overlays-for-armbian-v2523/),
+and a wrong guess looks exactly like three dead sensors.
+
+```sh
+i2cdetect -l
+for b in $(ls /dev/i2c-* | sed 's|.*-||'); do echo "bus $b"; i2cdetect -y $b; done
+```
+
+Pass whichever bus shows them as `-i2c N`.
 
 The bus number matters more than it looks. These sensors sit on bus 1, the GPIO
 header's bus, and that is what `-i2c` defaults to. Attaching a camera brings up
@@ -205,9 +290,17 @@ once so it starts at boot without a login:
 loginctl enable-linger "$USER"
 ```
 
-The one-time headless setup (header I²C, `gpu_mem=128`, no desktop/Bluetooth/
-rpcbind/cups) is in `deploy/setup-system.sh`. Run it on the Pi with `sudo`
-once after flashing, then reboot. To run the binary by hand instead:
+The one-time headless setup (header I²C, `gpu_mem=128` on a Pi, no desktop/
+Bluetooth/rpcbind/cups) is in `deploy/setup-system.sh`. It detects Raspberry Pi
+OS and Armbian and edits whichever of `config.txt` / `armbianEnv.txt` the board
+actually uses; on an unrecognised board it says so rather than writing a file
+the bootloader will ignore. Run it with `sudo` once after flashing, then
+reboot; it prints the bus-scanning commands above when it finishes.
+
+Its file-editing logic is covered by `deploy/setup-system_test.sh`, which runs
+it against temporary files with the system-changing commands stubbed out, so
+the Armbian and Raspberry Pi branches can both be checked without either board.
+`make test` runs it alongside the Go tests. To run the binary by hand instead:
 
 ```sh
 ssh queso@zero.local
@@ -221,9 +314,11 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 -plug      plug name: a WeMo friendly name to discover, or a label
 -plug-kind wemo (default) or tasmota
 -plug-host plug host/IP; required for every kind except wemo
--pin       DHT data pin name (default GPIO4)
--dht       dht12 (default) or dht11
--i2c       I2C bus name/number (default 1, the GPIO header bus)
+-pin       one-wire data pin name for a DHT-family sensor (default GPIO4)
+-air       air sensor: am2302 (default, aka dht22), dht11, or sht4x
+-dht       deprecated alias for -air
+-i2c       I2C bus name/number (default 1, the Pi's GPIO header bus; find
+           the right number on another board with i2cdetect -l)
 -adc-addr  ADS1115 I2C address for the soil probes (default 0x48)
 -soil-names  comma-separated probe names for AIN0..AIN3 (default soil1..soil4)
 -soil-dry    comma voltages measured in dry soil, one per probe (default 0.0)
@@ -294,7 +389,7 @@ is still just one `go.mod`, and they are imported as `plantpi/internal/...`.
 | Package | Responsibility |
 | --- | --- |
 | `main` (root) | flags/config, sensor loop and snapshots, timer, WeMo plug, settings, HTTP handlers |
-| `internal/sensors` | hardware drivers: DHT12/DHT11, VEML7700, AS7343, ADS1115, and the I²C register helper |
+| `internal/sensors` | hardware drivers: the `AirSensor` seam (AM2302/DHT11, SHT4x), VEML7700, AS7343, ADS1115, and the I²C register helper |
 | `internal/camera` | camera capture (`rpicam-still`), the on-disk frame archive and its retention policy, and the synthetic demo camera |
 | `internal/store` | SQLite persistence: raw readings, hourly rollups, settings blob, history queries |
 | `internal/logging` | in-memory log tail for the Settings tab and the size-capped `plantpi.log` writer |
@@ -453,7 +548,7 @@ multiplexed by the Go runtime):
 
 - The HTTP server runs on the main goroutine; `net/http` starts a goroutine per
   request. Handlers only read cached snapshots and never touch hardware.
-- One `sensor.Run` goroutine samples the DHT12, VEML7700, AS7343, and ADS1115
+- One `sensor.Run` goroutine samples the air sensor, VEML7700, AS7343, and ADS1115
   **sequentially** — not one thread per sensor. That keeps the shared I²C bus
   access serialized and respects the DHT's timing. It wakes at the shortest
   configured interval but only refreshes devices whose own interval is due.
@@ -488,7 +583,7 @@ LAN can debug the setup with just `curl http://zero.local:8080/status | jq .`:
   "sensor": {
     "temperature_f": 71.8,
     "humidity_pct": 54,
-    "dht11_ok": true, "dht11_status": "ok",
+    "air_ok": true, "air_status": "ok",
     "lux": 8400, "veml7700_ok": true, "veml7700_status": "ok",
     "as7343_channels": [ ... ],
     "as7343_ok": true, "as7343_status": "ok",
@@ -530,7 +625,7 @@ trusted LAN.
 
 - The Pi Zero W has no battery-backed clock. Make sure NTP/network time is correct
   after a reboot before relying on the schedule.
-- The DHT12 reads tenths of a degree/percent (DHT11 reads whole units), with a
+- The AM2302 reads tenths of a degree/percent (DHT11 reads whole units), with a
   2 s minimum between reads. The sampler retries failed frames and caches the
   last good value. Temperature is reported in °F on the dashboard and in
   `/status` as `temperature_f`.

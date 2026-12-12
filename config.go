@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"plantpi/internal/sensors"
 )
 
 // Config holds every command-line setting in one place, so adding a new device
@@ -19,7 +21,7 @@ type Config struct {
 	PlugKind         string
 	PlugHost         string
 	Pin              string
-	DHTType          string
+	AirSensor        string
 	I2CBus           string
 	ADCAddr          uint8
 	DB               string
@@ -59,6 +61,7 @@ type configFlags struct {
 	plugHost      *string
 	pin           *string
 	dhtType       *string
+	airSensor     *string
 	i2cBus        *string
 	adcAddrText   *string
 	dhtEvery      *time.Duration
@@ -103,8 +106,9 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.plug = fs.String("plug", "WeMo Switch", "plug name: a WeMo friendly name to discover, or a label for other kinds")
 	f.plugKind = fs.String("plug-kind", "wemo", "smart plug type: "+strings.Join(plugKinds, " or "))
 	f.plugHost = fs.String("plug-host", "", "plug host/IP (required for every kind except wemo, which can discover by name)")
-	f.pin = fs.String("pin", "GPIO4", "DHT data GPIO name (physical pin 7 on a 40-pin Pi)")
-	f.dhtType = fs.String("dht", "dht12", "DHT sensor type: dht12 or dht11")
+	f.pin = fs.String("pin", "GPIO4", "one-wire data GPIO name for a DHT-family sensor (physical pin 7 on a 40-pin Pi)")
+	f.airSensor = fs.String("air", "am2302", "air temperature/humidity sensor: am2302 (aka dht22), dht11, or sht4x")
+	f.dhtType = fs.String("dht", "", "deprecated alias for -air")
 	// Pinned to bus 1 rather than left as "first available". Bus 1 is the
 	// GPIO header's bus on every Pi with a 40-pin header, and so is where
 	// these sensors are wired. "First available" means the lowest-numbered
@@ -164,7 +168,7 @@ Flags accept either -name or --name. Durations use Go syntax, e.g. 30s, 5m, 1h.
 		names []string
 	}{
 		{"General", []string{"addr", "demo", "demo-faults"}},
-		{"Sensors", []string{"pin", "dht", "i2c", "adc-addr"}},
+		{"Sensors", []string{"pin", "air", "i2c", "adc-addr"}},
 		{"Soil probes", []string{"soil-names", "soil-dry", "soil-wet"}},
 		{"Grow light", []string{"plug", "plug-kind", "plug-host"}},
 		{"Camera and timelapse", []string{"camera", "camera-backend", "camera-device", "camera-dir", "camera-interval", "camera-keep", "camera-max-age", "camera-width", "camera-height", "camera-quality", "camera-warmup", "camera-focus", "camera-rotation", "camera-live-interval"}},
@@ -218,6 +222,17 @@ func LoadConfig(args []string) (Config, error) {
 		return Config{}, fmt.Errorf("flags: %w", err)
 	}
 
+	// -dht named a family this project has outgrown: the air sensor may now
+	// be an I2C part that is not a DHT at all. The old spelling keeps
+	// working rather than breaking anyone's unit file, but -air wins when
+	// both are given, since that is the one the user reached for last.
+	airFlag, airName := "air", *f.airSensor
+	set := map[string]bool{}
+	fs.Visit(func(fl *flag.Flag) { set[fl.Name] = true })
+	if set["dht"] && !set["air"] {
+		airFlag, airName = "dht", *f.dhtType
+	}
+
 	adcAddr, err := strconv.ParseUint(*f.adcAddrText, 0, 8)
 	if err != nil {
 		return Config{}, fmt.Errorf("bad -adc-addr %q: %w", *f.adcAddrText, err)
@@ -234,9 +249,11 @@ func LoadConfig(args []string) (Config, error) {
 		return Config{}, fmt.Errorf("-plug-kind %s needs -plug-host", plugKind)
 	}
 
-	kind := strings.ToLower(strings.TrimSpace(*f.dhtType))
-	if kind != "dht12" && kind != "dht11" {
-		return Config{}, fmt.Errorf("bad -dht %q (use dht12 or dht11)", *f.dhtType)
+	// One source of truth for sensor names: the driver decides what it can
+	// decode, and the flag cannot drift away from it.
+	kind, err := sensors.NormalizeAirKind(airName)
+	if err != nil {
+		return Config{}, fmt.Errorf("bad -%s: %w", airFlag, err)
 	}
 	if *f.logFile != "" && (*f.logMaxMB < 1 || *f.logKeep < 1) {
 		return Config{}, fmt.Errorf("log rotation needs -log-max-mb >= 1 and -log-keep >= 1")
@@ -272,7 +289,7 @@ func LoadConfig(args []string) (Config, error) {
 		PlugKind:         plugKind,
 		PlugHost:         *f.plugHost,
 		Pin:              *f.pin,
-		DHTType:          kind,
+		AirSensor:        kind,
 		I2CBus:           *f.i2cBus,
 		ADCAddr:          uint8(adcAddr),
 		DHTInterval:      *f.dhtEvery,

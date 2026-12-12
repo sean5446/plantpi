@@ -14,7 +14,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != ":8080" || cfg.Plug != "WeMo Switch" || cfg.Pin != "GPIO4" || cfg.DHTType != "dht12" {
+	if cfg.Addr != ":8080" || cfg.Plug != "WeMo Switch" || cfg.Pin != "GPIO4" || cfg.AirSensor != "am2302" {
 		t.Errorf("unexpected defaults: %+v", cfg)
 	}
 	if cfg.ADCAddr != 0x48 || cfg.DHTInterval != time.Minute ||
@@ -92,7 +92,10 @@ func TestPrintHelpListsEveryFlag(t *testing.T) {
 func TestLoadConfigErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"-adc-addr", "nope"},
-		{"-dht", "dht22"},
+		// dht22 is now a valid alias for am2302; dht12 is the one plantpi
+		// has no verified decoder for and must refuse.
+		{"-air", "dht12"},
+		{"-air", "bme280"},
 		{"-soil-names", "a,b,c,d,e"},
 		{"-not-a-flag"},
 	} {
@@ -185,5 +188,39 @@ func TestCameraBackendFlag(t *testing.T) {
 	}
 	if cfg.CameraBackend != "usb" || cfg.CameraDevice != "/dev/video2" {
 		t.Errorf("got %q/%q, want usb and /dev/video2", cfg.CameraBackend, cfg.CameraDevice)
+	}
+}
+
+// -dht named a family the project has outgrown, since the air sensor may now
+// be an I2C part that is not a DHT at all. The old spelling has to keep
+// working rather than breaking an existing unit file.
+func TestAirSensorFlagAndItsDeprecatedAlias(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "am2302"},
+		{[]string{"-air", "sht4x"}, "sht4x"},
+		{[]string{"-air", "sht41"}, "sht4x"},
+		{[]string{"-dht", "dht22"}, "am2302"},
+		{[]string{"-dht", "dht11"}, "dht11"},
+		// Both given: the new spelling wins, being the one reached for last.
+		{[]string{"-dht", "dht11", "-air", "sht4x"}, "sht4x"},
+	} {
+		cfg, err := LoadConfig(tc.args)
+		if err != nil {
+			t.Errorf("LoadConfig(%v): %v", tc.args, err)
+			continue
+		}
+		if cfg.AirSensor != tc.want {
+			t.Errorf("LoadConfig(%v) air sensor = %q, want %q", tc.args, cfg.AirSensor, tc.want)
+		}
+	}
+	// The rejection has to name the flag the user actually typed.
+	if _, err := LoadConfig([]string{"-dht", "dht12"}); err == nil || !strings.Contains(err.Error(), "-dht") {
+		t.Errorf("error = %v, want it to name -dht", err)
+	}
+	if _, err := LoadConfig([]string{"-air", "dht12"}); err == nil || !strings.Contains(err.Error(), "-air") {
+		t.Errorf("error = %v, want it to name -air", err)
 	}
 }

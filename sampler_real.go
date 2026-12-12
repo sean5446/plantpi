@@ -4,6 +4,7 @@ import (
 	"log"
 	"time"
 
+	"periph.io/x/conn/v3/i2c"
 	"periph.io/x/conn/v3/i2c/i2creg"
 
 	"plantpi/internal/sensors"
@@ -15,8 +16,8 @@ type realSampler struct {
 	soil []SoilConfig
 	bus  interface{ Close() error }
 
-	dhtDev *sensors.DHT
-	dhtErr string
+	air    sensors.AirSensor
+	airErr string
 
 	veml    *sensors.VEML7700
 	vemlErr string
@@ -31,22 +32,32 @@ type realSampler struct {
 func newRealSampler(cfg Config) *realSampler {
 	r := &realSampler{soil: cfg.Soil}
 
-	if dev, err := sensors.NewDHT(cfg.Pin, cfg.DHTType); err != nil {
-		r.dhtErr = err.Error()
-		log.Printf("sensor: %s on %s: %v", cfg.DHTType, cfg.Pin, err)
-	} else {
-		r.dhtDev = dev
-		log.Printf("sensor: %s sampling on %s", cfg.DHTType, cfg.Pin)
-	}
-
-	bus, err := i2creg.Open(cfg.I2CBus)
-	if err != nil {
-		msg := "I2C bus: " + err.Error()
+	// The bus is opened before the air sensor is built, because the air
+	// sensor may itself live on it. A bus that fails to open is fatal to
+	// the I2C devices but not to a one-wire DHT, so it is recorded and the
+	// air sensor still gets its chance.
+	bus, busErr := i2creg.Open(cfg.I2CBus)
+	var airBus i2c.Bus
+	if busErr != nil {
+		msg := "I2C bus: " + busErr.Error()
 		r.vemlErr, r.asErr, r.adcErr = msg, msg, msg
 		log.Printf("sensor: %s", msg)
+	} else {
+		r.bus = bus
+		airBus = bus
+	}
+
+	if dev, err := sensors.NewAirSensor(cfg.AirSensor, cfg.Pin, airBus); err != nil {
+		r.airErr = err.Error()
+		log.Printf("sensor: air sensor %s: %v", cfg.AirSensor, err)
+	} else {
+		r.air = dev
+		log.Printf("sensor: air readings from %s", dev.Describe())
+	}
+
+	if busErr != nil {
 		return r
 	}
-	r.bus = bus
 
 	if veml, err := sensors.NewVEML7700(bus); err != nil {
 		r.vemlErr = err.Error()
@@ -76,8 +87,8 @@ func newRealSampler(cfg Config) *realSampler {
 }
 
 func (r *realSampler) Close() error {
-	if r.dhtDev != nil {
-		_ = r.dhtDev.Close()
+	if r.air != nil {
+		_ = r.air.Close()
 	}
 	if r.bus == nil {
 		return nil
@@ -87,11 +98,11 @@ func (r *realSampler) Close() error {
 
 func (r *realSampler) Sample(snap *SensorSnapshot, now time.Time, kinds sampleKind) {
 	if kinds&sampleDHT != 0 {
-		if r.dhtDev == nil {
-			markErr(&snap.DHTOK, &snap.DHTError, r.dhtErr)
-		} else if humidity, temperature, err := r.dhtDev.ReadRetry(5); err != nil {
+		if r.air == nil {
+			markErr(&snap.DHTOK, &snap.DHTError, r.airErr)
+		} else if humidity, temperature, err := r.air.ReadRetry(5); err != nil {
 			markErr(&snap.DHTOK, &snap.DHTError, err.Error())
-			log.Printf("sensor: DHT read: %v", err)
+			log.Printf("sensor: air read: %v", err)
 		} else {
 			snap.TemperatureF = toF(temperature)
 			snap.HumidityPct = humidity

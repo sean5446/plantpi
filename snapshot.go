@@ -26,9 +26,13 @@ type SoilSnapshot struct {
 type SensorSnapshot struct {
 	TemperatureF float64 `json:"temperature_f"`
 	HumidityPct  float64 `json:"humidity_pct"`
-	DHTOK        bool    `json:"dht11_ok"`
-	DHTError     string  `json:"dht11_error,omitempty"`
-	DHTStatus    string  `json:"dht11_status"`
+	// Named for the role, not the part. These were dht11_* when a DHT was
+	// the only air sensor plantpi could read; the fitted sensor may now be
+	// an AM2302 or an I2C SHT4x, and a status field that names the wrong
+	// chip is how a miswired sensor stays unnoticed.
+	DHTOK     bool   `json:"air_ok"`
+	DHTError  string `json:"air_error,omitempty"`
+	DHTStatus string `json:"air_status"`
 
 	Lux        float64 `json:"lux,omitempty"`
 	WhiteCount uint16  `json:"veml7700_white_count,omitempty"`
