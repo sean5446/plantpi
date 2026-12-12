@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -31,20 +33,13 @@ func newCamera(cfg Config) *camera.Camera {
 	)
 	if cfg.Demo {
 		device = camera.NewFake()
-	} else if rpicam, err := camera.NewRPiCam(camera.Options{
-		Width:     cfg.CameraWidth,
-		Height:    cfg.CameraHeight,
-		Quality:   cfg.CameraQuality,
-		Timeout:   cfg.CameraWarmup,
-		Autofocus: cfg.CameraFocus,
-		Rotation:  cfg.CameraRotation,
-	}); err != nil {
+	} else if dev, err := newCaptureDevice(cfg); err != nil {
 		deviceErr = err.Error()
 		log.Printf("camera: %v", err)
 	} else {
-		device = rpicam
+		device = dev
 		log.Printf("camera: capturing with %s into %s every %s",
-			rpicam.Describe(), archive.Dir(), cfg.CameraInterval)
+			dev.Describe(), archive.Dir(), cfg.CameraInterval)
 	}
 
 	cam := camera.New(device, archive, true, cfg.CameraLiveEvery, cfg.CameraInterval)
@@ -52,6 +47,58 @@ func newCamera(cfg Config) *camera.Camera {
 		cam.SetDeviceError(deviceErr)
 	}
 	return cam
+}
+
+// newCaptureDevice picks a capture backend.
+//
+// "auto" prefers the Raspberry Pi camera stack and falls back to a USB webcam,
+// so one binary serves both a Pi with a camera module and a board that has no
+// CSI connector at all. The fallback is keyed on rpicam-apps being absent
+// rather than on any guess about the board: that is the thing that actually
+// decides whether the Pi path can work, and it is equally true of a Pi whose
+// camera packages were never installed.
+//
+// Any other failure from the Pi backend is returned as-is. A rotation this
+// package will not accept is a configuration mistake, and silently capturing
+// from a webcam instead would hide it.
+func newCaptureDevice(cfg Config) (camera.Device, error) {
+	opts := camera.Options{
+		Width:     cfg.CameraWidth,
+		Height:    cfg.CameraHeight,
+		Quality:   cfg.CameraQuality,
+		Timeout:   cfg.CameraWarmup,
+		Autofocus: cfg.CameraFocus,
+		Rotation:  cfg.CameraRotation,
+	}
+	switch cfg.CameraBackend {
+	case "rpicam":
+		dev, err := camera.NewRPiCam(opts)
+		if err != nil {
+			return nil, err
+		}
+		return dev, nil
+	case "usb":
+		dev, err := camera.NewV4L2(cfg.CameraDevice, opts)
+		if err != nil {
+			return nil, err
+		}
+		return dev, nil
+	}
+
+	rpicam, err := camera.NewRPiCam(opts)
+	if err == nil {
+		return rpicam, nil
+	}
+	if !errors.Is(err, camera.ErrNoBinary) {
+		return nil, err
+	}
+	usb, usbErr := camera.NewV4L2(cfg.CameraDevice, opts)
+	if usbErr != nil {
+		// Neither backend is installed. Report both, since which one the
+		// user wants depends on hardware this process cannot see.
+		return nil, fmt.Errorf("no capture backend available: %v; %v", err, usbErr)
+	}
+	return usb, nil
 }
 
 // logCameraDetection reports which module the firmware sees. It runs in the
@@ -64,7 +111,7 @@ func logCameraDetection(ctx context.Context, cfg Config) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if model, err := camera.Detect(ctx); err != nil {
+	if model, err := camera.Detect(ctx, cfg.CameraBackend, cfg.CameraDevice); err != nil {
 		log.Printf("camera: %v", err)
 	} else {
 		log.Printf("camera: detected %s", model)

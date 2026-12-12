@@ -111,6 +111,42 @@ is what is installed). There is no cgo camera binding here on purpose: the binar
 is cross-compiled with `CGO_ENABLED=0`, and the command-line tools come with
 Raspberry Pi OS.
 
+### USB webcam, on a board that is not a Pi
+
+The Camera Module 3 is effectively Raspberry Pi hardware. Its sensor driver is
+in mainline, but the capture path needs Broadcom's ISP pipeline (`rpi/vc4`),
+and without that libcamera finds no usable camera -- which `rpicam-apps`
+reports, confusingly, as "currently only supports the Raspberry Pi platforms".
+No adapter fixes this, and a CSI connector on a non-Pi board does not either.
+
+So on anything other than a Pi, use a USB (UVC) webcam:
+
+```sh
+plantpi -camera-backend usb -camera-device /dev/video0
+```
+
+`-camera-backend auto`, the default, prefers the Pi stack and falls back to the
+webcam when `rpicam-still` is not installed, so the same binary serves both
+boards without being told which it is on.
+
+Captures go through `ffmpeg` (`apt install ffmpeg`), reading MJPEG straight off
+the camera: UVC devices compress on-camera, and the uncompressed alternative
+saturates USB 2.0 well before 1080p. A webcam with no MJPEG mode needs
+`InputFormat: "auto"` in `camera.Options`, which lets ffmpeg negotiate.
+
+Two differences from the Pi camera are worth knowing. `-camera-focus` does
+nothing here, because a UVC camera runs autofocus in its own firmware --
+`-camera-warmup` is what gives that firmware time to settle, and it matters
+more than on a Pi, since the first frame off a webcam is reliably dark and out
+of focus. And a webcam usually claims more than one node: `/dev/video0` and
+`/dev/video1` are often the same camera, one for video and one for metadata, so
+if captures fail on the first try the other one.
+
+Check what the kernel found with `ls /dev/video*` and
+`cat /sys/class/video4linux/video0/name`. plantpi reads that same name and
+shows it on the dashboard, so a working webcam appears as something like
+"HD Pro Webcam C920 (/dev/video0)" rather than as the name of the tool.
+
 Enable I²C on the Pi before running:
 
 ```sh
@@ -209,6 +245,8 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 -camera-focus      autofocus mode: auto (default), manual or continuous
 -camera-rotation   rotate captures by 0 (default) or 180 degrees
 -camera-live-interval  shortest gap between live-view stills (default 5s)
+-camera-backend    capture backend: auto (default), rpicam or usb
+-camera-device     V4L2 device node for the usb backend (default /dev/video0)
 -db          SQLite settings/history file (default plantpi.db; empty disables both)
 -log-file    app log file (default plantpi.log; empty disables file logging)
 -log-max-mb  rotate the log file at this size (default 1)

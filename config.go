@@ -47,6 +47,8 @@ type Config struct {
 	CameraFocus     string
 	CameraRotation  int
 	CameraLiveEvery time.Duration
+	CameraBackend   string
+	CameraDevice    string
 }
 
 // configFlags holds the raw flag values before they are validated into Config.
@@ -86,6 +88,8 @@ type configFlags struct {
 	cameraFocus     *string
 	cameraRotation  *int
 	cameraLiveEvery *time.Duration
+	cameraBackend   *string
+	cameraDevice    *string
 }
 
 // newFlagSet registers every flag in one place, so --help and parsing can never
@@ -136,6 +140,8 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.cameraFocus = fs.String("camera-focus", "auto", "autofocus mode: auto, manual or continuous")
 	f.cameraRotation = fs.Int("camera-rotation", 0, "rotate captures by 0 or 180 degrees")
 	f.cameraLiveEvery = fs.Duration("camera-live-interval", 5*time.Second, "shortest gap between live-view stills, so an open browser tab cannot starve the sampling loop")
+	f.cameraBackend = fs.String("camera-backend", "auto", "capture backend: auto, rpicam (Pi camera module) or usb (UVC webcam)")
+	f.cameraDevice = fs.String("camera-device", "/dev/video0", "V4L2 device node for the usb backend")
 	return fs, f
 }
 
@@ -161,7 +167,7 @@ Flags accept either -name or --name. Durations use Go syntax, e.g. 30s, 5m, 1h.
 		{"Sensors", []string{"pin", "dht", "i2c", "adc-addr"}},
 		{"Soil probes", []string{"soil-names", "soil-dry", "soil-wet"}},
 		{"Grow light", []string{"plug", "plug-kind", "plug-host"}},
-		{"Camera and timelapse", []string{"camera", "camera-dir", "camera-interval", "camera-keep", "camera-max-age", "camera-width", "camera-height", "camera-quality", "camera-warmup", "camera-focus", "camera-rotation", "camera-live-interval"}},
+		{"Camera and timelapse", []string{"camera", "camera-backend", "camera-device", "camera-dir", "camera-interval", "camera-keep", "camera-max-age", "camera-width", "camera-height", "camera-quality", "camera-warmup", "camera-focus", "camera-rotation", "camera-live-interval"}},
 		{"Sampling intervals", []string{"dht-interval", "light-interval", "spectrum-interval", "soil-interval", "history-interval"}},
 		{"Storage and logging", []string{"db", "log-file", "log-max-mb", "log-keep"}},
 	}
@@ -241,6 +247,12 @@ func LoadConfig(args []string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("bad -camera-focus %q (use auto, manual or continuous)", *f.cameraFocus)
 	}
+	backend := strings.ToLower(strings.TrimSpace(*f.cameraBackend))
+	switch backend {
+	case "auto", "rpicam", "usb":
+	default:
+		return Config{}, fmt.Errorf("bad -camera-backend %q (use auto, rpicam or usb)", *f.cameraBackend)
+	}
 	if *f.cameraRotation != 0 && *f.cameraRotation != 180 {
 		return Config{}, fmt.Errorf("bad -camera-rotation %d (use 0 or 180)", *f.cameraRotation)
 	}
@@ -286,6 +298,8 @@ func LoadConfig(args []string) (Config, error) {
 		CameraQuality:   *f.cameraQuality,
 		CameraWarmup:    *f.cameraWarmup,
 		CameraFocus:     focus,
+		CameraBackend:   backend,
+		CameraDevice:    strings.TrimSpace(*f.cameraDevice),
 		CameraRotation:  *f.cameraRotation,
 		CameraLiveEvery: *f.cameraLiveEvery,
 	}

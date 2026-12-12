@@ -159,3 +159,31 @@ func TestI2CBusDefaultsToTheHeaderBus(t *testing.T) {
 		t.Errorf("overridden I2C bus = %q, want \"/dev/i2c-3\"", cfg.I2CBus)
 	}
 }
+
+// The capture backend is validated up front. "auto" is the default so one
+// binary serves a Pi with a camera module and a board that has no CSI
+// connector, without the user having to know which is which.
+func TestCameraBackendFlag(t *testing.T) {
+	cfg, err := LoadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CameraBackend != "auto" || cfg.CameraDevice != "/dev/video0" {
+		t.Errorf("defaults = %q/%q, want auto and /dev/video0", cfg.CameraBackend, cfg.CameraDevice)
+	}
+	for _, backend := range []string{"auto", "rpicam", "usb", "USB"} {
+		if _, err := LoadConfig([]string{"-camera-backend", backend}); err != nil {
+			t.Errorf("-camera-backend %q rejected: %v", backend, err)
+		}
+	}
+	if _, err := LoadConfig([]string{"-camera-backend", "webcam"}); err == nil {
+		t.Error("an unknown backend should be rejected at startup, not at the first capture")
+	}
+	cfg, err = LoadConfig([]string{"-camera-backend", "usb", "-camera-device", "/dev/video2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.CameraBackend != "usb" || cfg.CameraDevice != "/dev/video2" {
+		t.Errorf("got %q/%q, want usb and /dev/video2", cfg.CameraBackend, cfg.CameraDevice)
+	}
+}

@@ -1,10 +1,15 @@
 // Package camera captures stills from a Raspberry Pi camera module and keeps a
 // timelapse archive of them on disk.
 //
-// Capture is done by shelling out to the rpicam-* (formerly libcamera-*) tools
-// rather than binding libcamera directly: the project cross-compiles with
-// CGO_ENABLED=0 for the Pi Zero 2 W, which rules out a cgo binding, and the
-// command-line tools are part of a stock Raspberry Pi OS install.
+// Capture is done by shelling out to a command-line tool rather than binding
+// libcamera or V4L2 directly: the project cross-compiles with CGO_ENABLED=0,
+// which rules out a cgo binding, and the tools are packaged everywhere.
+//
+// There are two capture backends. RPiCam drives the rpicam-* tools on a
+// Raspberry Pi; V4L2 drives ffmpeg against a USB webcam, for boards with no
+// Raspberry Pi camera stack. They share the binary lookup, the process
+// handling and the error tidying below, so a failure reads the same on the
+// dashboard whichever one is in use.
 package camera
 
 import (
@@ -53,6 +58,12 @@ type Options struct {
 	Timeout   time.Duration // camera warm-up before the frame is taken
 	Autofocus string        // rpicam --autofocus-mode: auto, manual or continuous
 	Rotation  int           // 0 or 180; the module is often mounted upside down
+	// InputFormat is the V4L2 pixel format ffmpeg asks the webcam for, and is
+	// ignored by the rpicam backend. MJPEG is the default because UVC cameras
+	// compress on-camera: the uncompressed alternative saturates USB 2.0 well
+	// before 1080p. "auto" asks for no particular format and lets ffmpeg
+	// choose, which is the escape hatch for a webcam with no MJPEG mode.
+	InputFormat string
 }
 
 func (o Options) withDefaults() Options {
@@ -71,7 +82,33 @@ func (o Options) withDefaults() Options {
 	if o.Autofocus == "" {
 		o.Autofocus = "auto"
 	}
+	if o.InputFormat == "" {
+		o.InputFormat = "mjpeg"
+	}
 	return o
+}
+
+// lookupBinary returns the first name on PATH, or "" when none is installed.
+func lookupBinary(names []string) string {
+	for _, name := range names {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	return ""
+}
+
+// runCapture runs a capture tool once and reduces whatever it printed to one
+// line. Both backends go through here so that a wedged camera is bounded by
+// the caller's context rather than by the tool's own idea of a timeout.
+func runCapture(ctx context.Context, bin string, args []string) error {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return captureError(err, stderr.String())
+	}
+	return nil
 }
 
 // RPiCam captures through the rpicam-still command-line tool.
@@ -90,12 +127,7 @@ func NewRPiCam(opts Options) (*RPiCam, error) {
 	}
 	bin := opts.Binary
 	if bin == "" {
-		for _, name := range stillBinaries {
-			if path, err := exec.LookPath(name); err == nil {
-				bin = path
-				break
-			}
-		}
+		bin = lookupBinary(stillBinaries)
 	}
 	if bin == "" {
 		return nil, ErrNoBinary
@@ -125,11 +157,8 @@ func (c *RPiCam) Capture(ctx context.Context, dest string) error {
 		args = append(args, "--rotation", "180")
 	}
 
-	cmd := exec.CommandContext(ctx, c.bin, args...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w", filepath.Base(c.bin), captureError(err, stderr.String()))
+	if err := runCapture(ctx, c.bin, args); err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(c.bin), err)
 	}
 	// rpicam-still can exit 0 having written nothing when the pipeline stalls.
 	info, err := os.Stat(dest)
@@ -153,17 +182,26 @@ func captureError(runErr error, stderr string) error {
 	return runErr
 }
 
-// Detect asks the firmware which camera modules it can see. It is used for one
-// startup log line, so a missing ribbon cable is obvious before the first
-// capture interval elapses.
-func Detect(ctx context.Context) (string, error) {
-	var bin string
-	for _, name := range listBinaries {
-		if path, err := exec.LookPath(name); err == nil {
-			bin = path
-			break
-		}
+// Detect names the camera for one startup log line, so an unplugged camera is
+// obvious before the first capture interval elapses. It makes the same backend
+// choice newCaptureDevice does, so the log never describes a camera other than
+// the one that will be used.
+func Detect(ctx context.Context, backend, device string) (string, error) {
+	switch backend {
+	case "usb":
+		return DetectV4L2(device)
+	case "rpicam":
+		return detectRPiCam(ctx)
 	}
+	if lookupBinary(listBinaries) == "" {
+		return DetectV4L2(device)
+	}
+	return detectRPiCam(ctx)
+}
+
+// detectRPiCam asks the firmware which camera modules it can see.
+func detectRPiCam(ctx context.Context) (string, error) {
+	bin := lookupBinary(listBinaries)
 	if bin == "" {
 		return "", ErrNoBinary
 	}
