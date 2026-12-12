@@ -28,8 +28,8 @@ systemd service.
 | DHT12 VCC | 1 (3V3) | Do **not** use 5 V on the GPIO. |
 | DHT12 GND | 6 (GND) | |
 | DHT12 DATA | 7 (GPIO4) | Needs a 4.7 kΩ pull-up to 3V3 unless your breakout has one. |
-| VEML7700 / AS7343 SDA | 2 (GPIO2) | STEMMA QT / Qwiic cable. |
-| VEML7700 / AS7343 SCL | 3 (GPIO5) | STEMMA QT / Qwiic cable. |
+| VEML7700 / AS7343 SDA | 3 (GPIO2) | STEMMA QT / Qwiic cable. |
+| VEML7700 / AS7343 SCL | 5 (GPIO3) | STEMMA QT / Qwiic cable. |
 | VEML7700 / AS7343 / ADS1115 VCC | 1 (3V3) | |
 | VEML7700 / AS7343 / ADS1115 GND | 6 or 9 (GND) | |
 | ADS1115 AIN0–AIN3 | soil sensor analog outputs | The Pi has **no analog input**, so an ADC is required. Up to 4 probes. |
@@ -40,6 +40,14 @@ systemd service.
 The I²C devices can share the bus (STEMMA QT cables where available). Their
 addresses: VEML7700 = `0x10`, AS7343 = `0x39`, ADS1115 = `0x48` by default
 (change with `-adc-addr` if its address pin is wired differently).
+
+The header bus is SDA on physical pin 3 (GPIO2) and SCL on pin 5 (GPIO3).
+GPIO3 is also the wake-from-halt pin, but it is **not** a boot-halt input:
+the Zero 2 W has no GPIO boot-mode straps, and a device holding SCL low can
+break I²C without stopping the board from booting. If the Pi intermittently
+fails to boot even with the sensors disconnected, check the 5 V supply and
+cable, the SD card (a failing card is the usual cause of failures before
+Linux starts), and the camera ribbon.
 
 Each probe is calibrated separately with measured dry/wet voltages:
 `pct = (voltage - dry) / (wet - dry) * 100`, clamped to 0–100 %. The formula also
@@ -133,19 +141,41 @@ make build
 # For a 32-bit Pi Zero W: make deploy GOARCH=arm GOARM=6
 ```
 
-Copy it over and run it by hand:
+Deploy it with:
 
 ```sh
 make deploy                 # build, scp to queso@zero.local, restart the service
 ```
 
+The binary, database, logs and timelapse frames all live together under
+`~/plantpi` (override with `make deploy APP_DIR=/some/other/path`):
+
+```text
+~/plantpi/
+├── bin/plantpi
+├── data/plantpi.db
+├── logs/plantpi.log*
+└── frames/
+```
+
 `deploy` copies alongside the running binary and renames over it (a direct scp
 fails with `ETXTBSY` while the old one is executing), then restarts the user
-service. To run it by hand instead:
+service. The unit is `~/.config/systemd/user/plantpi.service`; it sets
+`WorkingDirectory` and passes `-db`, `-log-file` and `-camera-dir` into that
+folder, so nothing is written to the home directory itself. Enable lingering
+once so it starts at boot without a login:
+
+```sh
+loginctl enable-linger "$USER"
+```
+
+The one-time headless setup (header I²C, `gpu_mem=128`, no desktop/Bluetooth/
+rpcbind/cups) is in `deploy/setup-system.sh`. Run it on the Pi with `sudo`
+once after flashing, then reboot. To run the binary by hand instead:
 
 ```sh
 ssh queso@zero.local
-./plantpi -addr :8080
+~/plantpi/bin/plantpi -addr :8080
 ```
 
 Run `./plantpi --help` for grouped help on every flag. A quick reference:
