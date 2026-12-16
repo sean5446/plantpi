@@ -184,14 +184,14 @@ func TestSettingsPageUpdatesSettings(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("GET /settings returned %d", recorder.Code)
 	}
-	if body := recorder.Body.String(); !strings.Contains(body, `action="/settings"`) || !strings.Contains(body, `name="dht_s"`) {
+	if body := recorder.Body.String(); !strings.Contains(body, `action="/settings"`) || !strings.Contains(body, `name="dht_m"`) {
 		t.Error("settings form is missing schedule or interval fields")
 	}
 
 	form := url.Values{
 		"enabled": {"on"}, "on": {"06:30"}, "off": {"22:15"},
-		"dht_s": {"90"}, "light_s": {"45"}, "spectrum_s": {"300"},
-		"soil_s": {"600"}, "history_s": {"120"}, "camera_s": {"900"},
+		"dht_m": {"2"}, "light_m": {"3"}, "spectrum_m": {"5"},
+		"soil_m": {"10"}, "history_m": {"1"}, "camera_m": {"240"},
 	}
 	recorder = httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
@@ -202,11 +202,11 @@ func TestSettingsPageUpdatesSettings(t *testing.T) {
 	}
 
 	st := server.settings.Get()
-	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 || st.Camera != 900 {
+	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 120 || st.History != 60 || st.Camera != 14400 {
 		t.Errorf("settings were not applied: %+v", st)
 	}
-	if got := server.sensor.(*Sensor).Intervals().DHT; got != 90*time.Second {
-		t.Errorf("sensor DHT interval = %v, want 90s", got)
+	if got := server.sensor.(*Sensor).Intervals().DHT; got != 2*time.Minute {
+		t.Errorf("sensor DHT interval = %v, want 2m", got)
 	}
 	if got := server.timer.Snapshot().On; got != "06:30" {
 		t.Errorf("timer on time = %q, want 06:30", got)
@@ -217,8 +217,8 @@ func TestConfigPageRejectsBadInput(t *testing.T) {
 	server := newTestServer(t)
 	form := url.Values{
 		"on": {"18:00"}, "off": {"23:00"},
-		"dht_s": {"1"}, "light_s": {"45"}, "spectrum_s": {"300"},
-		"soil_s": {"600"}, "history_s": {"120"},
+		"dht_m": {"0"}, "light_m": {"3"}, "spectrum_m": {"5"},
+		"soil_m": {"10"}, "history_m": {"1"},
 	}
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
@@ -291,7 +291,7 @@ func TestLogsPageAndTextEndpoint(t *testing.T) {
 		t.Errorf("content type = %q", ct)
 	}
 	body := recorder.Body.String()
-	for _, want := range []string{`<nav class="tabs"`, `href="/settings" class="active"`, "/logs.txt", "second line", `name="dht_s"`} {
+	for _, want := range []string{`<nav class="tabs"`, `href="/settings" class="active"`, "/logs.txt", "second line", `name="dht_m"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/settings missing %q", want)
 		}

@@ -37,19 +37,21 @@ func TestSampleOnlyDueDevices(t *testing.T) {
 func TestSettingsFromForm(t *testing.T) {
 	form := url.Values{
 		"enabled": {"on"}, "on": {"06:30"}, "off": {"22:15"},
-		"dht_s": {"90"}, "light_s": {"45"}, "spectrum_s": {"300"},
-		"soil_s": {"600"}, "history_s": {"120"}, "camera_s": {"900"},
+		"dht_m": {"2"}, "light_m": {"3"}, "spectrum_m": {"5"},
+		"soil_m": {"10"}, "history_m": {"1"}, "camera_m": {"240"},
 	}
 	st, err := settingsFromForm(form)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 90 || st.History != 120 || st.Camera != 900 {
+	if !st.Enabled || st.On != "06:30" || st.Off != "22:15" || st.DHT != 120 || st.History != 60 || st.Camera != 14400 {
 		t.Errorf("unexpected settings: %+v", st)
 	}
-	form.Set("dht_s", "1")
+	// Below the one-minute floor the page refuses rather than rounding up:
+	// silently sampling more slowly than asked would be worse than an error.
+	form.Set("dht_m", "0")
 	if _, err := settingsFromForm(form); err == nil {
-		t.Error("1-second DHT interval was accepted")
+		t.Error("a sub-minute interval was accepted")
 	}
 }
 
@@ -90,7 +92,7 @@ func TestLoadSettingsDefaults(t *testing.T) {
 	if got.Camera != defaults.Camera {
 		t.Errorf("camera interval = %d, want the default %d", got.Camera, defaults.Camera)
 	}
-	if err := got.Validate(); err != nil {
+	if err := got.Validate(minIntervalSeconds); err != nil {
 		t.Errorf("settings from a pre-camera database do not validate: %v", err)
 	}
 }
@@ -106,7 +108,7 @@ func TestSettingsApply(t *testing.T) {
 
 	want := Settings{
 		Enabled: true, On: "06:00", Off: "22:00",
-		DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120, Camera: 600,
+		DHT: 120, Light: 60, Spectrum: 300, Soil: 600, History: 120, Camera: 600,
 	}
 	if err := settings.Apply(want); err != nil {
 		t.Fatal(err)
@@ -114,8 +116,8 @@ func TestSettingsApply(t *testing.T) {
 	if got := settings.Get(); got != want {
 		t.Errorf("stored settings = %+v, want %+v", got, want)
 	}
-	if got := sensor.Intervals().DHT; got != 90*time.Second {
-		t.Errorf("sensor interval = %v, want 90s", got)
+	if got := sensor.Intervals().DHT; got != 2*time.Minute {
+		t.Errorf("sensor interval = %v, want 2m", got)
 	}
 	if got := timer.Snapshot().On; got != "06:00" {
 		t.Errorf("timer on time = %q, want 06:00", got)
@@ -124,5 +126,70 @@ func TestSettingsApply(t *testing.T) {
 	case <-settings.Changed():
 	default:
 		t.Error("Apply did not signal the history saver")
+	}
+}
+
+func TestIntervalMinutesRoundsUpAndNeverReturnsZero(t *testing.T) {
+	for _, c := range []struct {
+		seconds, want int
+	}{
+		{60, 1}, {120, 2}, {300, 5}, {14400, 240},
+		{2, 1},  // demo mode's sub-minute interval still shows a usable value
+		{90, 2}, // rounds up: never claim to sample faster than it does
+		{0, 1},
+	} {
+		if got := intervalMinutes(c.seconds); got != c.want {
+			t.Errorf("intervalMinutes(%d) = %d, want %d", c.seconds, got, c.want)
+		}
+	}
+}
+
+// The point of the whole change: 14400 is unreadable, 240 minutes is better,
+// and "4 hours" beside it is what you actually reason about.
+func TestHumanIntervalGlossesOnlyTheLongOnes(t *testing.T) {
+	for _, c := range []struct {
+		seconds int
+		want    string
+	}{
+		{60, ""}, {300, ""}, {3540, ""},
+		{3600, "1 hour"},
+		{5400, "1 hour 30 min"},
+		{14400, "4 hours"},
+		{86400, "24 hours"},
+	} {
+		if got := humanInterval(c.seconds); got != c.want {
+			t.Errorf("humanInterval(%d) = %q, want %q", c.seconds, got, c.want)
+		}
+	}
+}
+
+func TestSettingsFromFormConvertsMinutesToSeconds(t *testing.T) {
+	form := url.Values{
+		"on": {"05:00"}, "off": {"17:00"},
+		"dht_m": {"1"}, "light_m": {"1"}, "spectrum_m": {"5"},
+		"soil_m": {"5"}, "history_m": {"1"}, "camera_m": {"240"},
+	}
+	st, err := settingsFromForm(form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DHT != 60 || st.Spectrum != 300 || st.Camera != 14400 {
+		t.Errorf("minutes were not converted to seconds: %+v", st)
+	}
+}
+
+// A flag faster than the floor must not leave the page describing a cadence
+// the sampler is not using.
+func TestDefaultSettingsClampsFastFlagsOutsideDemo(t *testing.T) {
+	cfg := Config{DHTInterval: 10 * time.Second, LightInterval: time.Minute,
+		SpectrumInterval: 5 * time.Minute, SoilInterval: 5 * time.Minute,
+		HistoryInterval: time.Minute, CameraInterval: 4 * time.Hour}
+	if got := defaultSettings(cfg).DHT; got != 60 {
+		t.Errorf("DHT = %d, want it clamped to 60", got)
+	}
+
+	cfg.Demo = true
+	if got := defaultSettings(cfg).DHT; got != 10 {
+		t.Errorf("demo DHT = %d, want the fast flag kept at 10", got)
 	}
 }

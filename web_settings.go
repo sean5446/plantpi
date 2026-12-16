@@ -1,6 +1,7 @@
 package main
 
 import (
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -72,4 +73,17 @@ func redirectToSettings(w http.ResponseWriter, r *http.Request) {
 		target += "?" + query
 	}
 	http.Redirect(w, r, target, http.StatusFound)
+}
+
+// intervalField is one row of the sampling-intervals form. A tiny type so the
+// six rows share one piece of markup rather than six near-identical copies
+// that drift apart the moment one of them is edited.
+type intervalField struct {
+	Label template.HTML
+	Name  string
+	Value int
+}
+
+func newIntervalField(label, name string, seconds int) intervalField {
+	return intervalField{Label: template.HTML(label), Name: name, Value: seconds}
 }

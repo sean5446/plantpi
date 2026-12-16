@@ -14,6 +14,14 @@ import (
 	"plantpi/internal/store"
 )
 
+// Minimum and maximum polling period, as the settings page enforces them.
+// Stored values stay in seconds -- every consumer wants a duration -- but the
+// page is in minutes: nobody can read 14400 seconds as "four hours".
+const (
+	minIntervalSeconds = 60
+	maxIntervalSeconds = 24 * 60 * 60
+)
+
 // Settings are the user-editable values. Flags provide first-run defaults;
 // /settings changes them at runtime and SQLite keeps them across restarts.
 type Settings struct {
@@ -29,10 +37,19 @@ type Settings struct {
 }
 
 func defaultSettings(cfg Config) Settings {
+	// Demo mode deliberately samples far faster than the page allows, to keep
+	// the preview moving. Everywhere else a flag below the floor is clamped to
+	// it, so the running cadence matches what the settings page reports --
+	// otherwise -dht-interval 10s would sample six times a minute while the
+	// page insisted it was once.
+	floor := minIntervalSeconds
+	if cfg.Demo {
+		floor = 2
+	}
 	seconds := func(d time.Duration) int {
 		v := int(d / time.Second)
-		if v < 2 {
-			v = 2
+		if v < floor {
+			v = floor
 		}
 		return v
 	}
@@ -48,7 +65,10 @@ func defaultSettings(cfg Config) Settings {
 	}
 }
 
-func (st Settings) Validate() error {
+// Validate takes the shortest acceptable interval rather than assuming the
+// page's one-minute floor. The floor is a limit on what a person can type:
+// demo mode samples far faster, from flags, and should not be refused for it.
+func (st Settings) Validate(minSeconds int) error {
 	if _, err := parseClock(st.On); err != nil {
 		return fmt.Errorf("lights on: %w", err)
 	}
@@ -59,8 +79,10 @@ func (st Settings) Validate() error {
 		"air sensor": st.DHT, "light sensor": st.Light, "spectrum": st.Spectrum,
 		"soil": st.Soil, "history": st.History, "camera": st.Camera,
 	} {
-		if seconds < 2 || seconds > 86400 {
-			return fmt.Errorf("%s interval must be 2..86400 seconds", name)
+		if seconds < minSeconds || seconds > maxIntervalSeconds {
+			// Said in the page's own units, since that is where it is typed.
+			return fmt.Errorf("%s interval must be %d..%d minutes",
+				name, minIntervalSeconds/60, maxIntervalSeconds/60)
 		}
 	}
 	return nil
@@ -91,28 +113,32 @@ func settingsFromForm(form url.Values) (Settings, error) {
 		On:      form.Get("on"),
 		Off:     form.Get("off"),
 	}
+	// The form is in minutes; everything downstream wants seconds.
 	for _, field := range []struct {
 		name string
 		dest *int
 	}{
-		{"dht_s", &st.DHT}, {"light_s", &st.Light}, {"spectrum_s", &st.Spectrum},
-		{"soil_s", &st.Soil}, {"history_s", &st.History},
-		{"camera_s", &st.Camera},
+		{"dht_m", &st.DHT}, {"light_m", &st.Light}, {"spectrum_m", &st.Spectrum},
+		{"soil_m", &st.Soil}, {"history_m", &st.History},
+		{"camera_m", &st.Camera},
 	} {
 		value, err := strconv.Atoi(form.Get(field.name))
 		if err != nil {
 			return Settings{}, fmt.Errorf("invalid %s: %q", field.name, form.Get(field.name))
 		}
-		*field.dest = value
+		*field.dest = value * 60
 	}
-	return st, st.Validate()
+	return st, st.Validate(minIntervalSeconds)
 }
 
 // settingsManager is the single in-memory copy of the settings. It pushes
 // changes to the sensor loop, timer, and history saver, and persists them.
 type settingsManager struct {
-	mu      sync.RWMutex
-	value   Settings
+	mu sync.RWMutex
+	// minInterval is the shortest interval this instance accepts. Demo mode
+	// runs faster than the page's floor on purpose.
+	minInterval int
+	value       Settings
 	store   *store.Store
 	sensor  *Sensor
 	timer   *Timer
@@ -121,8 +147,13 @@ type settingsManager struct {
 }
 
 func newSettingsManager(value Settings, st *store.Store, sensor *Sensor, timer *Timer, cam *camera.Camera) *settingsManager {
+	return newSettingsManagerWithFloor(minIntervalSeconds, value, st, sensor, timer, cam)
+}
+
+func newSettingsManagerWithFloor(minInterval int, value Settings, st *store.Store, sensor *Sensor, timer *Timer, cam *camera.Camera) *settingsManager {
 	return &settingsManager{
-		value: value, store: st, sensor: sensor, timer: timer, camera: cam,
+		minInterval: minInterval,
+		value:       value, store: st, sensor: sensor, timer: timer, camera: cam,
 		changed: make(chan struct{}, 1),
 	}
 }
@@ -136,7 +167,7 @@ func (m *settingsManager) Get() Settings {
 func (m *settingsManager) Changed() <-chan struct{} { return m.changed }
 
 func (m *settingsManager) Apply(st Settings) error {
-	if err := st.Validate(); err != nil {
+	if err := st.Validate(m.minInterval); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(st)
@@ -187,4 +218,35 @@ func runHistorySaver(ctx context.Context, settings *settingsManager, save func()
 			}
 		}
 	}
+}
+
+// intervalMinutes renders a stored interval for the settings form. It rounds up
+// and never returns zero, so a sub-minute interval -- which only demo mode sets
+// -- still shows the smallest value the form will accept rather than a 0 the
+// form would reject.
+func intervalMinutes(seconds int) int {
+	minutes := (seconds + 59) / 60
+	if minutes < 1 {
+		minutes = 1
+	}
+	return minutes
+}
+
+// humanInterval spells out the long intervals, where the number of minutes
+// stops being something you can picture. Short ones get nothing: "5" minutes
+// needs no gloss, and a hint on every field is just noise.
+func humanInterval(seconds int) string {
+	minutes := intervalMinutes(seconds)
+	if minutes < 60 {
+		return ""
+	}
+	hours, rest := minutes/60, minutes%60
+	unit := "hours"
+	if hours == 1 {
+		unit = "hour"
+	}
+	if rest == 0 {
+		return fmt.Sprintf("%d %s", hours, unit)
+	}
+	return fmt.Sprintf("%d %s %d min", hours, unit, rest)
 }

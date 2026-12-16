@@ -74,7 +74,12 @@ func main() {
 	}
 	defer history.Close()
 
-	settings := newSettingsManager(loadSettings(history, defaultSettings(cfg)), history, reader, timer, cam)
+	// Demo mode's flags deliberately sample below the page's floor.
+	floor := minIntervalSeconds
+	if cfg.Demo {
+		floor = 1
+	}
+	settings := newSettingsManagerWithFloor(floor, loadSettings(history, defaultSettings(cfg)), history, reader, timer, cam)
 	if err := settings.Apply(settings.Get()); err != nil {
 		log.Fatalf("settings: %v", err)
 	}

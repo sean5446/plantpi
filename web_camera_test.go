@@ -206,11 +206,11 @@ func TestCameraIntervalIsEditableOnTheConfigPage(t *testing.T) {
 	server, cam := newCameraTestServer(t)
 	server.settings.camera = cam
 
-	if !strings.Contains(get(t, server, "/settings").Body.String(), `name="camera_s"`) {
+	if !strings.Contains(get(t, server, "/settings").Body.String(), `name="camera_m"`) {
 		t.Fatal("the config page has no timelapse interval field")
 	}
 
-	form := strings.NewReader("on=06:30&off=22:15&dht_s=90&light_s=45&spectrum_s=300&soil_s=600&history_s=120&camera_s=300")
+	form := strings.NewReader("on=06:30&off=22:15&dht_m=2&light_m=3&spectrum_m=5&soil_m=10&history_m=1&camera_m=5")
 	request := httptest.NewRequest(http.MethodPost, "/settings", form)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()

@@ -12,6 +12,9 @@
     .save { margin: .6rem 0 1.4rem; }
     .log-toolbar { margin: 0 0 .8rem; font-size: .9rem; gap: .6rem; }
     .log-toolbar label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
+    /* The readable gloss beside a long interval: present, but never competing
+       with the number you are there to change. */
+    .equiv { margin-left: .35rem; }
     .log-toolbar input[type=number] { width: 5.5rem; font-size: .9rem; padding: .25rem; }
     .log-toolbar button { font-size: .9rem; padding: .35rem .7rem; margin: 0; }
     .log-toolbar a { text-decoration: none; }
@@ -37,13 +40,19 @@
 
     <div class="card">
       <h2>Sampling intervals</h2>
-      <p class="muted small">Seconds between readings. Less frequent means less SD-card and CPU work on the Pi. Minimum 2 seconds.</p>
-      <label>Air temperature &amp; humidity <input type="number" name="dht_s" min="2" max="86400" value="{{.Settings.DHT}}" required> s</label>
-      <label>Light level <input type="number" name="light_s" min="2" max="86400" value="{{.Settings.Light}}" required> s</label>
-      <label>Light spectrum <input type="number" name="spectrum_s" min="2" max="86400" value="{{.Settings.Spectrum}}" required> s</label>
-      <label>Soil moisture <input type="number" name="soil_s" min="2" max="86400" value="{{.Settings.Soil}}" required> s</label>
-      <label>History row <input type="number" name="history_s" min="2" max="86400" value="{{.Settings.History}}" required> s</label>
-      <label>Timelapse frame <input type="number" name="camera_s" min="2" max="86400" value="{{.Settings.Camera}}" required> s</label>
+      <p class="muted small">Minutes between readings. Less frequent means less SD-card and CPU work on the Pi. Minimum 1 minute, maximum 1440 (a day).</p>
+      {{define "intervalField"}}
+      <label>{{.Label}}
+        <input type="number" name="{{.Name}}" min="1" max="1440" step="1" value="{{minutes .Value}}" required> min
+        {{with human .Value}}<span class="muted small equiv">({{.}})</span>{{end}}
+      </label>
+      {{end}}
+      {{template "intervalField" (field "Air temperature &amp; humidity" "dht_m" .Settings.DHT)}}
+      {{template "intervalField" (field "Light level" "light_m" .Settings.Light)}}
+      {{template "intervalField" (field "Light spectrum" "spectrum_m" .Settings.Spectrum)}}
+      {{template "intervalField" (field "Soil moisture" "soil_m" .Settings.Soil)}}
+      {{template "intervalField" (field "History row" "history_m" .Settings.History)}}
+      {{template "intervalField" (field "Timelapse frame" "camera_m" .Settings.Camera)}}
       <p class="muted small">Timelapse frames are skipped while the grow light is off, so a 4-hour gap under a 16-hour light window gives about four frames a day. The live view is unaffected.</p>
     </div>
 

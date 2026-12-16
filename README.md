@@ -549,7 +549,13 @@ Open `http://zero.local:8080/`.
   are saved to SQLite and applied without a restart; the log below the form is
   where you watch the sampler pick a change up, which is why the two are one
   page rather than two tabs. The old `/config` and `/logs` addresses redirect
-  here.
+  here. Intervals are entered in **minutes**, minimum 1 and maximum 1440, and
+  anything an hour or longer carries its own gloss -- `240 min (4 hours)` --
+  because nobody reads 14400 seconds as four hours. They are still stored and
+  served as seconds, so `/status` and the flags are unchanged; only the form
+  speaks minutes. The flags stay durations (`-camera-interval 4h`) and are
+  clamped up to the one-minute floor, except in `-demo`, which samples faster
+  on purpose to keep the preview moving.
 - The **Light spectrum** card groups the sensor's 12 wavelength channels into five
   human/plant bands: blue, green, red, far-red, and NIR. Each band is tagged with
   what people see and what plants use, and the raw channels (plus the broadband
