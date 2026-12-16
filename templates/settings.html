@@ -12,9 +12,17 @@
     .save { margin: .6rem 0 1.4rem; }
     .log-toolbar { margin: 0 0 .8rem; font-size: .9rem; gap: .6rem; }
     .log-toolbar label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
-    /* The readable gloss beside a long interval: present, but never competing
-       with the number you are there to change. */
-    .equiv { margin-left: .35rem; }
+    /* An interval row is name, then box and unit, then the gloss. The box is
+       four digits wide at most (1440), so the default 7rem was mostly empty
+       and pushed "min" onto its own line on a phone. The box and its unit are
+       glued together; only the name and the gloss may wrap away. */
+    .interval-row { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .5rem; }
+    /* Grows enough to line the boxes up in a column, but not so far that a
+       wide screen strands the number at the far edge from its label. */
+    .interval-name { flex: 1 1 10rem; max-width: 17rem; }
+    .interval-input { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+    .interval-row input[type=number] { width: 4.25rem; }
+    .equiv { margin-left: 0; }
     .log-toolbar input[type=number] { width: 5.5rem; font-size: .9rem; padding: .25rem; }
     .log-toolbar button { font-size: .9rem; padding: .35rem .7rem; margin: 0; }
     .log-toolbar a { text-decoration: none; }
@@ -42,8 +50,9 @@
       <h2>Sampling intervals</h2>
       <p class="muted small">Minutes between readings. Less frequent means less SD-card and CPU work on the Pi. Minimum 1 minute, maximum 1440 (a day).</p>
       {{define "intervalField"}}
-      <label>{{.Label}}
-        <input type="number" name="{{.Name}}" min="1" max="1440" step="1" value="{{minutes .Value}}" required> min
+      <label class="interval-row">
+        <span class="interval-name">{{.Label}}</span>
+        <span class="interval-input"><input type="number" name="{{.Name}}" min="1" max="1440" step="1" value="{{minutes .Value}}" required> min</span>
         {{with human .Value}}<span class="muted small equiv">({{.}})</span>{{end}}
       </label>
       {{end}}
