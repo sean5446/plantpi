@@ -18,6 +18,7 @@ ARMBIAN_ENV="${ARMBIAN_ENV:-/boot/armbianEnv.txt}"
 # key=value format, under different names.
 ORANGEPI_ENV="${ORANGEPI_ENV:-/boot/orangepiEnv.txt}"
 GPIO_RULES="${GPIO_RULES:-/etc/udev/rules.d/60-plantpi-gpio.rules}"
+SYSFS_GPIO="${SYSFS_GPIO:-/sys/class/gpio}"
 
 # Where a u-boot image keeps its compiled overlays.
 OVERLAY_DIRS="${OVERLAY_DIRS:-/boot/dtb/allwinner/overlay /boot/dtb/overlay /boot/overlay-user}"
@@ -187,6 +188,18 @@ RULES
     fi
     chgrp gpio /dev/gpiochip* 2>/dev/null || true
     chmod 660 /dev/gpiochip* 2>/dev/null || true
+
+    # The udev rule above covers /sys/class/gpio at boot, when those nodes are
+    # added. It cannot cover the ones already present, and periph registers a
+    # pin from the deprecated sysfs interface that shadows the character
+    # device's pin of the same name -- so leaving sysfs unreadable makes the
+    # pin resolve to one that cannot be opened, while the usable one is hidden
+    # behind it. Fix the live nodes too.
+    if [ -d "$SYSFS_GPIO" ]; then
+        chown -R root:gpio "$SYSFS_GPIO" 2>/dev/null || true
+        chmod -R 770 "$SYSFS_GPIO" 2>/dev/null || true
+        echo "Granted the gpio group access to $SYSFS_GPIO."
+    fi
 }
 
 if [ -f "$ARMBIAN_ENV" ]; then

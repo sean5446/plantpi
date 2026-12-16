@@ -47,6 +47,7 @@ run_case() {
     PI_CONFIG="$SANDBOX/$dir/config.txt" \
     OVERLAY_DIRS="$SANDBOX/$dir/overlay" \
     GPIO_RULES="$SANDBOX/$dir/60-plantpi-gpio.rules" \
+    SYSFS_GPIO="$SANDBOX/$dir/sysfs-gpio" \
         bash "$SCRIPT" 2>&1
 }
 
@@ -154,10 +155,14 @@ echo "GPIO access: writes a udev rule granting the gpio group access"
 mkdir -p "$SANDBOX/c11"
 printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c11/orangepiEnv.txt"
 fake_overlay c11 sun50i-h616-pi-i2c1
+mkdir -p "$SANDBOX/c11/sysfs-gpio"
 run_case c11 > /dev/null
 check "rule file written" "$([ -f "$SANDBOX/c11/60-plantpi-gpio.rules" ] && echo yes)" "yes"
 check "covers the chardev" "$(grep -c 'KERNEL=="gpiochip\*"' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
 check "covers sysfs too" "$(grep -c 'chown -R root:gpio /sys/class/gpio' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
+# The rule only fires for nodes added after it exists, so the live ones have
+# to be fixed directly or the pin resolves to an unopenable sysfs pin.
+check "fixes live sysfs nodes" "$(grep -c 'Granted the gpio group access' <<< "$(run_case c11)")" "1"
 
 echo "GPIO access: an existing rule is not overwritten"
 mkdir -p "$SANDBOX/c12"

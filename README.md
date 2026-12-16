@@ -138,12 +138,34 @@ trusting any pinout diagram.
 
 #### A note on `-pin`
 
-`GPIO4` is a Broadcom name, and only means anything on a Pi. On another board,
-`periph` registers whatever the kernel exposes through the GPIO character
-device, and only for lines the kernel has actually named -- many device trees
-name none, in which case there is nothing to select by name at all. Check what
-is available before assuming, with `gpioinfo` from `libgpiod`, and prefer the
-I²C sensor if the answer is unhelpful.
+`GPIO4` is a Broadcom name, and only means anything on a Pi. Elsewhere periph
+registers pins as `GPIO<n>`, where n is the kernel's global line number. On an
+Orange Pi Zero 2W, header pin 7 is PI13, and Allwinner numbers lines as
+`bank × 32 + offset` with PA as bank 0, so that is `8 × 32 + 13 = 269`:
+
+```sh
+./plantpi -pin GPIO269 ...
+```
+
+Do not go looking for a name like `PI13`; periph does not register one. Many
+device trees, this board's included, supply no `gpio-line-names` at all, so
+every line comes back `unnamed` from `gpioinfo` and only the number is usable.
+
+`cmd/pinprobe` answers this directly rather than by inference -- it prints
+which periph drivers loaded, which failed and why, and every pin name actually
+registered:
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /tmp/pinprobe ./cmd/pinprobe
+scp /tmp/pinprobe orangepi@zero.local:/tmp/ && ssh orangepi@zero.local /tmp/pinprobe
+```
+
+It is worth running on any new board before guessing at `-pin`. Note that
+periph registers a pin for both the GPIO character device and the deprecated
+sysfs interface under the *same* name, and the sysfs one shadows the other --
+so if `/sys/class/gpio` is not readable you get `sysfs gpio is not
+initialized` for a pin that would otherwise work. `deploy/setup-system.sh`
+grants the `gpio` group access to both.
 
 ### Camera module
 
