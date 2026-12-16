@@ -172,8 +172,15 @@ setup_gpio_access() {
         cat > "$GPIO_RULES" <<'RULES'
 # Installed by plantpi: let the gpio group use the GPIO character device and
 # the older sysfs interface, so a one-wire sensor can be read without root.
+#
+# Exporting a pin creates its attributes under /sys/devices, and
+# /sys/class/gpio/gpioN is only a symlink to them. chown -R does not follow
+# symlinks, so fixing the class directory alone leaves value and direction
+# owned by root -- which fails at the point of reading the sensor rather than
+# at export, long after it looks like it worked. %p is the devpath of the
+# device being added, so this fixes the real files.
 SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"
-SUBSYSTEM=="gpio", ACTION=="add", PROGRAM="/bin/sh -c 'chown -R root:gpio /sys/class/gpio && chmod -R 770 /sys/class/gpio'"
+SUBSYSTEM=="gpio", ACTION=="add", PROGRAM="/bin/sh -c 'chown -R root:gpio /sys%p /sys/class/gpio 2>/dev/null; chmod -R 770 /sys%p /sys/class/gpio 2>/dev/null'"
 RULES
         echo "Wrote $GPIO_RULES."
     fi
@@ -198,6 +205,19 @@ RULES
     if [ -d "$SYSFS_GPIO" ]; then
         chown -R root:gpio "$SYSFS_GPIO" 2>/dev/null || true
         chmod -R 770 "$SYSFS_GPIO" 2>/dev/null || true
+
+        # Any pin already exported has its attributes elsewhere, reached
+        # through a symlink that chown -R will not follow. Resolve each one
+        # and fix the real directory, or a pin exported before this ran stays
+        # unreadable until something re-exports it.
+        for link in "$SYSFS_GPIO"/gpio[0-9]*; do
+            [ -e "$link" ] || continue
+            target="$(readlink -f "$link" 2>/dev/null)" || continue
+            [ -n "$target" ] || continue
+            chown -R root:gpio "$target" 2>/dev/null || true
+            chmod -R 770 "$target" 2>/dev/null || true
+            echo "Fixed already-exported $(basename "$link")."
+        done
         echo "Granted the gpio group access to $SYSFS_GPIO."
     fi
 }

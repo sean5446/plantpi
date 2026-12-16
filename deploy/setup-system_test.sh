@@ -22,6 +22,10 @@ for cmd in systemctl raspi-config groupadd usermod udevadm chgrp chmod; do
     printf '#!/bin/sh\nexit 0\n' > "$SANDBOX/bin/$cmd"
     chmod +x "$SANDBOX/bin/$cmd"
 done
+# chown records what it was asked to change, so the symlink resolution below
+# can be asserted rather than assumed.
+printf '#!/bin/sh\necho "$@" >> "%s/chown.log"\nexit 0\n' "$SANDBOX" > "$SANDBOX/bin/chown"
+chmod +x "$SANDBOX/bin/chown"
 printf '#!/bin/sh\nexit 2\n' > "$SANDBOX/bin/getent"
 chmod +x "$SANDBOX/bin/getent"
 export PATH="$SANDBOX/bin:$PATH"
@@ -159,10 +163,29 @@ mkdir -p "$SANDBOX/c11/sysfs-gpio"
 run_case c11 > /dev/null
 check "rule file written" "$([ -f "$SANDBOX/c11/60-plantpi-gpio.rules" ] && echo yes)" "yes"
 check "covers the chardev" "$(grep -c 'KERNEL=="gpiochip\*"' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
-check "covers sysfs too" "$(grep -c 'chown -R root:gpio /sys/class/gpio' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
+# Match the rule line itself: the explanatory comment above it also names
+# the path, and grep -c counts lines rather than occurrences.
+check "covers sysfs too" "$(grep -c '^SUBSYSTEM.*PROGRAM=.*/sys/class/gpio' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
 # The rule only fires for nodes added after it exists, so the live ones have
 # to be fixed directly or the pin resolves to an unopenable sysfs pin.
 check "fixes live sysfs nodes" "$(grep -c 'Granted the gpio group access' <<< "$(run_case c11)")" "1"
+
+# chown -R does not follow symlinks, and /sys/class/gpio/gpioN is always one,
+# so resolving it is the difference between fixing the attributes that matter
+# and only fixing the directory that links to them.
+echo "GPIO access: resolves exported-pin symlinks to the real attributes"
+mkdir -p "$SANDBOX/c13/sysfs-gpio" "$SANDBOX/c13/devices/gpio269"
+printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c13/orangepiEnv.txt"
+fake_overlay c13 sun50i-h616-pi-i2c1
+touch "$SANDBOX/c13/devices/gpio269/value"
+ln -sf "$SANDBOX/c13/devices/gpio269" "$SANDBOX/c13/sysfs-gpio/gpio269"
+: > "$SANDBOX/chown.log"
+out="$(run_case c13)"
+check "named the exported pin" "$(echo "$out" | grep -c 'Fixed already-exported gpio269')" "1"
+check "chowned the real dir" "$(grep -c "$SANDBOX/c13/devices/gpio269" "$SANDBOX/chown.log")" "1"
+
+echo "GPIO rule: targets the device path, not just the class directory"
+check "rule uses devpath" "$(grep -c '/sys%p' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
 
 echo "GPIO access: an existing rule is not overwritten"
 mkdir -p "$SANDBOX/c12"
