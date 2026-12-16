@@ -300,11 +300,21 @@ func (c *Camera) Run(ctx context.Context) {
 	if !c.enabled {
 		return
 	}
-	// The first frame is deliberately not gated. It doubles as the startup
-	// check that the ribbon cable is seated, and it means the snapshot always
-	// has a last-capture time, so a camera idling through the dark hours is
-	// never mistaken for one that has stopped working.
-	if _, err := c.CaptureFrame(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	// The first frame is not gated by the light schedule. It doubles as the
+	// startup check that the camera is wired up, and it means the snapshot has
+	// a last-capture time, so a camera idling through the dark hours is never
+	// mistaken for one that has stopped working.
+	//
+	// It is gated on the archive, though. A restart is not a reason for a
+	// frame: deploying seven times in half an hour once put seven near
+	// identical frames in the timelapse, which plays as a stutter before the
+	// first real gap. When a frame younger than the interval already exists it
+	// serves both purposes, so adopt it instead of taking another.
+	if frame, ok := c.recentEnoughFrame(time.Now()); ok {
+		log.Printf("camera: first capture skipped: %s is newer than the %s interval",
+			frame.Name, c.Interval())
+		c.adoptFrame(frame)
+	} else if _, err := c.CaptureFrame(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		log.Printf("camera: first capture: %v", err)
 	}
 
@@ -368,4 +378,41 @@ func (c *Camera) refreshArchiveStats() {
 		newest, oldest := frames[len(frames)-1], frames[0]
 		c.snap.Latest, c.snap.Oldest = &newest, &oldest
 	}
+}
+
+// recentEnoughFrame reports the newest archived frame when it is young enough
+// that taking another at startup would only duplicate it. A fresh install has
+// no archive and still gets its first frame.
+func (c *Camera) recentEnoughFrame(now time.Time) (Frame, bool) {
+	if c.archive == nil {
+		return Frame{}, false
+	}
+	frame, ok, err := c.archive.Latest()
+	if err != nil || !ok {
+		return Frame{}, false
+	}
+	return c.recentEnoughFrameFor(frame, now)
+}
+
+// recentEnoughFrameFor is the age test on its own, so the rule can be checked
+// without staging files on disk.
+func (c *Camera) recentEnoughFrameFor(frame Frame, now time.Time) (Frame, bool) {
+	age := now.Sub(frame.Taken)
+	if age < 0 || age >= c.Interval() {
+		return Frame{}, false
+	}
+	return frame, true
+}
+
+// adoptFrame treats an existing frame as this run's last good capture. Without
+// it a skipped first capture would leave the snapshot saying "waiting for the
+// first capture", and a working camera would be reported as disconnected until
+// the next scheduled frame -- up to a whole interval of looking broken. A
+// camera that is genuinely absent is still caught, by SetDeviceError at
+// startup, so this cannot paper over missing hardware.
+func (c *Camera) adoptFrame(frame Frame) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	taken := frame.Taken
+	c.snap.OK, c.snap.Error, c.snap.LastGood = true, "", &taken
 }

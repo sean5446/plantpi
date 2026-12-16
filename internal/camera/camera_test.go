@@ -340,3 +340,56 @@ func TestGateDoesNotBlockAnExplicitCapture(t *testing.T) {
 		t.Fatalf("explicit capture refused: %v", err)
 	}
 }
+
+// Seven deploys in half an hour once put seven near-identical frames in the
+// timelapse. A restart is not a reason for a frame.
+func TestRecentFrameSuppressesTheStartupCapture(t *testing.T) {
+	dir := t.TempDir()
+	archive, err := NewArchive(dir, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam := New(nil, archive, true, time.Second, time.Hour)
+	now := time.Now()
+
+	if _, ok := cam.recentEnoughFrame(now); ok {
+		t.Error("an empty archive must still get its first frame")
+	}
+
+	fresh := Frame{Name: "frame-fresh.jpg", Taken: now.Add(-10 * time.Minute)}
+	stale := Frame{Name: "frame-stale.jpg", Taken: now.Add(-90 * time.Minute)}
+
+	if _, ok := cam.recentEnoughFrameFor(fresh, now); !ok {
+		t.Error("a frame from 10 minutes ago should suppress a startup capture on an hourly interval")
+	}
+	if _, ok := cam.recentEnoughFrameFor(stale, now); ok {
+		t.Error("a frame older than the interval must not suppress the capture")
+	}
+}
+
+// A suppressed capture must not leave the camera looking broken.
+func TestAdoptedFrameCountsAsTheLastCapture(t *testing.T) {
+	dir := t.TempDir()
+	archive, err := NewArchive(dir, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cam := New(nil, archive, true, time.Second, time.Hour)
+	if snap := cam.Snapshot(); snap.Status == StatusOK {
+		t.Fatal("a camera that has not captured yet should not report ok")
+	}
+
+	taken := time.Now().Add(-5 * time.Minute)
+	cam.adoptFrame(Frame{Name: "frame-x.jpg", Taken: taken})
+
+	snap := cam.Snapshot()
+	if snap.Status != StatusOK {
+		t.Errorf("status = %q, want ok after adopting a recent frame", snap.Status)
+	}
+	if snap.LastGood == nil || !snap.LastGood.Equal(taken) {
+		t.Errorf("last capture = %v, want %v", snap.LastGood, taken)
+	}
+	if snap.Error != "" {
+		t.Errorf("error = %q, want it cleared", snap.Error)
+	}
+}

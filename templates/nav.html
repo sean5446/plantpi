@@ -1,4 +1,7 @@
-{{define "navstyles"}}
+{{define "head"}}
+{{/* Everything every page needs inside <head>: the tab icon and the tab-row
+     styles. One place, so a new page cannot quietly ship without them. */}}
+<link rel="icon" href="{{asset "favicon.svg"}}">
 <style>
   .tabs { display: flex; flex-wrap: wrap; gap: .25rem; margin: 0 0 1.5rem; border-bottom: 1px solid #8886; }
   .tabs a { padding: .5rem .9rem; border-radius: 8px 8px 0 0; text-decoration: none; color: inherit; opacity: .7; border: 1px solid transparent; border-bottom: none; }
