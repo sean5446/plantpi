@@ -534,7 +534,16 @@ Open `http://zero.local:8080/`.
 
 - The dashboard shows current conditions and the grow light, with **Force on /
   Force off** and **Resume schedule** buttons. Force on/off pauses the daily
-  schedule until you resume.
+  schedule until you resume. The pause is indefinite and survives restarts of
+  your browser, so it gets a red banner at the top of the page naming what it
+  is holding and for how long; it also counts as a warning in `/status`.
+
+> **Set the board's time zone before trusting the schedule.** The window is
+> read in the machine's local time, and a fresh Armbian or Orange Pi image is
+> `Etc/UTC`. On a UTC board a `05:00` start fires at midnight Eastern. Fix it
+> once with `sudo timedatectl set-timezone America/New_York`, then **restart
+> the service** -- Go caches the zone at first use, so a running process stays
+> on the old one. `timedatectl` on its own shows the current setting.
 - **Settings** (`/settings`) holds the daily light window, every sampling
   interval and the log tail. `22:00` → `06:00` correctly means overnight. Values
   are saved to SQLite and applied without a restart; the log below the form is
