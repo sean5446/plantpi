@@ -406,6 +406,14 @@ Run `./plantpi --help` for grouped help on every flag. A quick reference:
 -soil-names  comma-separated probe names for AIN0..AIN3 (default soil1..soil4)
 -soil-dry    comma voltages measured in dry soil, one per probe (default 0.0)
 -soil-wet    comma voltages measured in wet soil, one per probe (default 3.0)
+
+A capacitive probe reads **high when dry**, so `-soil-dry` is normally the
+larger number. Measure both rather than copying these: they are a property of
+the probe and its wiring. On this build, in air 2.693 V and submerged
+1.004 V. Run plantpi, read the voltage off `/status` or the dashboard in each
+state, and pass what you see. A reading outside the calibrated span is
+clamped and marked `pegged`, which is how an unconnected channel shows up as
+obviously wrong rather than as a healthy 100 %.
 -dht-interval      air temperature/humidity interval (default 1m)
 -light-interval    light level interval (default 1m)
 -spectrum-interval spectrum interval (default 5m)

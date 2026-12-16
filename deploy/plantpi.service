@@ -25,6 +25,12 @@ WorkingDirectory=%h/plantpi
 #                       registry spelling GPIO269 resolves to a sysfs pin
 #                       whose attributes this kernel never permissions.
 #   -camera-backend   no rpicam here, so the ffmpeg/V4L2 path
+# Soil calibration is per probe and measured, not nominal: a capacitive probe
+# reads high when dry, so dry is the voltage in air (2.693 V) and wet the
+# voltage submerged (1.004 V). Both came off this board's own ADS1115, and
+# re-measuring is the only way to get them -- they are a property of the
+# probe and its wiring, not of the model.
+#
 #   -camera-device auto  the H618's hardware video codec also claims a
 #                       /dev/videoN, and which number it gets is decided at
 #                       boot: it took video0 from the camera on one reboot.
@@ -39,8 +45,8 @@ ExecStart=%h/plantpi/bin/plantpi \
     -log-file logs/plantpi.log \
     -camera-dir frames \
     -soil-names A0,A1,A2,A3 \
-    -soil-dry 2.69,2.69,2.69,2.69 \
-    -soil-wet 1.20,1.20,1.20,1.20
+    -soil-dry 2.693,2.693,2.693,2.693 \
+    -soil-wet 1.004,1.004,1.004,1.004
 
 Restart=on-failure
 RestartSec=5
