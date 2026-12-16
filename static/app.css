@@ -27,7 +27,13 @@ body {
    title names the app, so a heading that repeated one of them was a line of
    vertical space spent saying nothing. */
 h2 { margin-top: 0; font-size: 1.15rem; }
-h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .7; margin: 1.4rem 0 .5rem; }
+/* Dim with a translucent colour, not opacity: an element with opacity below 1
+   becomes a stacking context, which traps a descendant tooltip behind later
+   content and multiplies its alpha, so the spectrum note was painted at about
+   half strength and underneath the bars. color-mix keeps currentColor, so
+   light and dark themes both still work. */
+h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em;
+  color: color-mix(in srgb, currentColor 70%, transparent); margin: 1.4rem 0 .5rem; }
 h3:first-of-type { margin-top: .6rem; }
 
 a { color: inherit; }
@@ -42,7 +48,7 @@ code { font-size: .9em; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; }
 .metric { background: var(--faint); border-radius: 8px; padding: .7rem; }
 .metric a { text-decoration: none; }
-.metric .label { font-size: .8rem; opacity: .75; }
+.metric .label { font-size: .8rem; color: color-mix(in srgb, currentColor 75%, transparent); }
 .metric .value { font-size: 1.4rem; font-weight: 600; }
 
 .pill { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-weight: 600; font-size: .78rem; text-transform: capitalize; }
@@ -126,9 +132,21 @@ summary { cursor: pointer; opacity: .8; }
   .card { padding: .8rem .9rem; border-radius: 8px; }
   .grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
   .metric .value { font-size: 1.2rem; }
-  /* A tooltip anchored to a dot near the edge would overflow the viewport. */
-  .tip::after { left: 0; transform: none; max-width: calc(100vw - 3rem); white-space: normal; }
-  .tip-wide::after { width: auto; max-width: calc(100vw - 3rem); }
+  /* A tooltip sits above its dot, so one near the top of the screen is
+     clipped by the viewport -- which is exactly where the spectrum note
+     lives, and it cannot be scrolled to because it moves with the dot. On a
+     phone, pin tooltips to the bottom of the screen instead: always fully on
+     screen, wherever the thing you tapped happens to be. */
+  .tip::after {
+    position: fixed; left: .75rem; right: .75rem; bottom: 1rem; top: auto;
+    transform: none; width: auto; max-width: none; white-space: normal;
+    font-size: .8rem; padding: .6rem .7rem; box-shadow: 0 4px 20px #0008;
+    z-index: 50;
+  }
+  .tip-wide::after { width: auto; max-width: none; }
+  /* A tap gives :focus but not :focus-visible, which is keyboard-oriented,
+     so without this the strip never appears on a touchscreen. */
+  .tip:focus::after { opacity: 1; }
 }
 
 @media (max-width: 480px) {

@@ -15,7 +15,8 @@
     .band-label a { text-decoration: none; }
     .band-label a:hover { text-decoration: underline; }
     .band-tag { font-size: .62rem; margin-top: .15rem; opacity: .65; text-align: center; line-height: 1.25; }
-    .hint { opacity: .75; font-size: 1.05rem; font-weight: 400; vertical-align: middle; }
+    /* Translucent colour, not opacity: see the note on h3 in app.css. */
+    .hint { color: color-mix(in srgb, currentColor 75%, transparent); font-size: 1.05rem; font-weight: 400; vertical-align: middle; }
     .raw-spectrum { display: flex; align-items: flex-end; gap: 3px; height: 110px; border-bottom: 1px solid #8886; padding: .35rem .1rem 0; }
     .raw-band { flex: 1 1 0; min-width: 14px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
     .raw-bar-wrap { width: 100%; height: 82px; display: flex; align-items: flex-end; }
@@ -72,6 +73,18 @@
   <div class="card">
     <h2>Sensors {{template "connView" (connSummary .Sensor.Status)}}</h2>
 
+    <h3>Climate</h3>
+    <div class="grid">
+      <div class="metric">
+        <div class="label">Air temperature {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
+        <div class="value"><a href="/history?metric=temp">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureF}} &deg;F{{else}}&mdash;{{end}}</a></div>
+      </div>
+      <div class="metric">
+        <div class="label">Humidity {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
+        <div class="value"><a href="/history?metric=humidity">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</a></div>
+      </div>
+    </div>
+
     <h3>Light</h3>
     <div class="grid">
       <div class="metric">
@@ -110,18 +123,6 @@
     {{else}}
       <p class="muted">Unavailable: {{.Sensor.ASError}}</p>
     {{end}}
-
-    <h3>Climate</h3>
-    <div class="grid">
-      <div class="metric">
-        <div class="label">Air temperature {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
-        <div class="value"><a href="/history?metric=temp">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.TemperatureF}} &deg;F{{else}}&mdash;{{end}}</a></div>
-      </div>
-      <div class="metric">
-        <div class="label">Humidity {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
-        <div class="value"><a href="/history?metric=humidity">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</a></div>
-      </div>
-    </div>
 
     <h3>Moisture</h3>
     <div class="grid plants">

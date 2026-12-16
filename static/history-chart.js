@@ -37,6 +37,12 @@
     const date = new Date(Number(ms));
     switch (payload.range) {
       case '24h':
+        // "06:46 AM" is eight characters and four of them will not fit across
+        // a phone, least of all with a y axis down each side. The hour alone
+        // is enough to place a point on a day; the tooltip has the minute.
+        if (narrow) {
+          return date.toLocaleTimeString([], { hour: 'numeric' });
+        }
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       case '7d':
         if (narrow) {
@@ -63,11 +69,15 @@
   const scales = {
     x: {
       ticks: {
-        // Eight date labels run into each other on a phone.
-        maxTicksLimit: narrow ? 5 : 8,
+        // Eight date labels run into each other on a phone, and a second y
+        // axis takes another slice of the width that is left.
+        maxTicksLimit: narrow ? (hasRightAxis ? 4 : 5) : 8,
         maxRotation: 0,
         minRotation: 0,
         autoSkip: true,
+        // autoSkip alone lets labels sit flush against each other, which
+        // reads as one run-on string. Demand a gap.
+        autoSkipPadding: narrow ? 14 : 6,
         callback: function (value) {
           return tickLabel(this.getLabelForValue(value));
         },
