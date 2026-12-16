@@ -117,6 +117,25 @@ Adding another part means implementing `sensors.AirSensor` (three methods) and
 adding a line to `airKinds`. Nothing outside `internal/sensors` knows which
 sensor is fitted.
 
+#### Orange Pi Zero 2W header
+
+The 40-pin header is physically Raspberry Pi compatible for power, ground and
+I²C, so the same wiring positions work; only the line names change.
+
+| Signal | Physical pin | H618 line | Linux number |
+|---|---|---|---|
+| 3V3 | 1 | — | — |
+| I²C SDA | 3 | PI8 | 264 |
+| I²C SCL | 5 | PI7 | 263 |
+| GND | 6 | — | — |
+| One-wire data | 7 | PI13 | 269 |
+
+Allwinner numbers GPIO lines as `bank × 32 + offset` with PA as bank 0, so PI
+(bank 8) pin 13 is `8 × 32 + 13 = 269`. That arithmetic agrees with the
+[Orange Pi wiki](http://www.orangepi.org/orangepiwiki/index.php/Orange_Pi_Zero_2W)
+numbers for pins 3 and 5, which is the cross-check worth doing before
+trusting any pinout diagram.
+
 #### A note on `-pin`
 
 `GPIO4` is a Broadcom name, and only means anything on a Pi. On another board,
@@ -214,16 +233,32 @@ sudo raspi-config nonint do_i2c 0
 sudo reboot
 ```
 
-On Armbian (Orange Pi and other Allwinner boards) there is no `config.txt` and
-no `raspi-config`. The device tree is configured in `/boot/armbianEnv.txt`
-instead, which needs the SoC prefix and the overlay named separately:
+On an Orange Pi there is no `config.txt` and no `raspi-config`. The device
+tree is configured in a u-boot environment file instead, which needs the SoC
+prefix and the overlay named separately:
 
 ```text
 overlay_prefix=sun50i-h616
-overlays=i2c1-pi
+overlays=pi-i2c1
 ```
 
-`i2c1-pi` is the overlay for header pins 3 and 5 on the H616/H618 boards.
+Two things differ by image, and both are easy to get wrong:
+
+| | Armbian | Orange Pi's own Ubuntu/Debian image |
+|---|---|---|
+| env file | `/boot/armbianEnv.txt` | `/boot/orangepiEnv.txt` |
+| overlay name | `i2c1-pi` | `pi-i2c1` |
+
+Same SoC, same bus, same header pins -- the two images just spell the overlay
+differently, and u-boot ignores a name that resolves to no file **without
+saying anything**. Check which one your image actually ships:
+
+```sh
+ls /boot/dtb/allwinner/overlay/ | grep i2c
+```
+
+`deploy/setup-system.sh` does this for you: it finds the installed overlay and
+writes whichever spelling is present, into whichever env file the image uses.
 Check the line by hand after using `armbian-config`, which is
 [known to write the SoC prefix into the overlay name](https://forum.armbian.com/topic/41365-orange-pi-zero-2w-overlay-i2c-spi-help/) --
 after which the overlay silently does not load and every I²C sensor is simply

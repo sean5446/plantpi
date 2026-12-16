@@ -5,19 +5,25 @@
 # Enables the header I2C bus, gives the camera ISP enough GPU memory on a
 # Raspberry Pi, and turns off services a headless plant monitor does not need.
 #
-# Raspberry Pi OS and Armbian configure the device tree in completely different
-# files, so this detects which it is on. It will not write a Raspberry Pi
-# config.txt onto a board that has none: an empty /boot/firmware/config.txt is
-# ignored by every bootloader that is not the Pi's, so creating one would look
-# like it worked and change nothing.
+# Raspberry Pi OS and the u-boot images configure the device tree in completely
+# different files, so this detects which it is on. It will not write a
+# Raspberry Pi config.txt onto a board that has none: an empty
+# /boot/firmware/config.txt is ignored by every bootloader that is not the
+# Pi's, so creating one would look like it worked and change nothing.
 set -euo pipefail
 
 PI_CONFIG="${PI_CONFIG:-/boot/firmware/config.txt}"
 ARMBIAN_ENV="${ARMBIAN_ENV:-/boot/armbianEnv.txt}"
+# Armbian and the vendor's own Ubuntu/Debian images use the same u-boot
+# key=value format, under different names.
+ORANGEPI_ENV="${ORANGEPI_ENV:-/boot/orangepiEnv.txt}"
 
-# The overlay that puts I2C on header pins 3 and 5. Correct for the Allwinner
-# H616/H618 boards (Orange Pi Zero 2W and relatives); override for another SoC.
-I2C_OVERLAY="${I2C_OVERLAY:-i2c1-pi}"
+# Where a u-boot image keeps its compiled overlays.
+OVERLAY_DIRS="${OVERLAY_DIRS:-/boot/dtb/allwinner/overlay /boot/dtb/overlay /boot/overlay-user}"
+
+# Set I2C_OVERLAY to force a particular overlay name; left empty, the one that
+# is actually installed is used.
+I2C_OVERLAY="${I2C_OVERLAY:-}"
 
 # The shell reports a failed redirect itself, so the file has to be checked
 # before it is opened rather than relying on tr's stderr being discarded.
@@ -63,44 +69,103 @@ setup_raspberry_pi() {
     echo "Set gpu_mem=128 (needed by the camera ISP)."
 }
 
-setup_armbian() {
-    echo "Armbian detected: $(model)"
+# Overlay names are not consistent between images: Armbian ships
+# sun50i-h616-i2c1-pi.dtbo while the Orange Pi Ubuntu image ships
+# sun50i-h616-pi-i2c1.dtbo for the same bus on the same SoC. Hardcoding either
+# spelling writes a name that resolves to no file on the other, and u-boot
+# fails that silently. So use whichever one is actually installed.
+find_i2c_overlay() {
+    local prefix="$1" dir name
+    for dir in $OVERLAY_DIRS; do
+        [ -d "$dir" ] || continue
+        for name in pi-i2c1 i2c1-pi; do
+            if [ -f "$dir/$prefix-$name.dtbo" ]; then
+                echo "$name"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
 
-    # Armbian needs the SoC prefix and the overlay named separately. A missing
-    # prefix means the overlay cannot be resolved, so say so rather than
-    # guessing at the SoC.
-    if ! grep -q '^overlay_prefix=' "$ARMBIAN_ENV"; then
-        echo "WARNING: no overlay_prefix in $ARMBIAN_ENV; add one for your SoC" >&2
+# Armbian and the vendor images share this format: an overlay_prefix naming the
+# SoC, and a space-separated overlays list of bare names.
+setup_uboot_env() {
+    local env_file="$1" prefix overlay
+    echo "u-boot board detected: $(model)"
+    echo "Device tree configured in $env_file"
+
+    # A missing prefix means no overlay name can be resolved, so say so rather
+    # than guessing at the SoC.
+    prefix="$(sed -n 's/^overlay_prefix=//p' "$env_file" | head -1)"
+    if [ -z "$prefix" ]; then
+        echo "WARNING: no overlay_prefix in $env_file; add one for your SoC" >&2
         echo "         (for example overlay_prefix=sun50i-h616) and re-run." >&2
         return
     fi
 
-    if grep -qE '^overlays=.*\bi2c' "$ARMBIAN_ENV"; then
-        echo "An I2C overlay is already enabled; leaving $ARMBIAN_ENV alone."
-    elif grep -q '^overlays=' "$ARMBIAN_ENV"; then
-        edit_in_place "s/^overlays=\(.*\)$/overlays=\1 $I2C_OVERLAY/" "$ARMBIAN_ENV"
-        echo "Added $I2C_OVERLAY to the existing overlays line."
-    else
-        echo "overlays=$I2C_OVERLAY" >> "$ARMBIAN_ENV"
-        echo "Added overlays=$I2C_OVERLAY."
+    if grep -qE '^overlays=.*\bi2c' "$env_file"; then
+        echo "An I2C overlay is already enabled; leaving the overlays line alone."
+        show_overlay_lines "$env_file"
+        return
     fi
 
-    # armbian-config is known to write the SoC prefix into the overlay name,
-    # after which the overlay silently does not load. Show the line so a
-    # mangled value is visible now rather than as three dead sensors later.
+    if [ -n "$I2C_OVERLAY" ]; then
+        overlay="$I2C_OVERLAY"
+    elif overlay="$(find_i2c_overlay "$prefix")"; then
+        echo "Found $prefix-$overlay.dtbo installed; using overlay name $overlay."
+    else
+        echo "WARNING: no I2C overlay found for prefix $prefix in:" >&2
+        echo "         $OVERLAY_DIRS" >&2
+        echo "         Set I2C_OVERLAY to the right name and re-run." >&2
+        return
+    fi
+
+    if grep -q '^overlays=' "$env_file"; then
+        edit_in_place "s/^overlays=\(.*\)$/overlays=\1 $overlay/" "$env_file"
+        echo "Added $overlay to the existing overlays line."
+    else
+        echo "overlays=$overlay" >> "$env_file"
+        echo "Added overlays=$overlay."
+    fi
+    show_overlay_lines "$env_file"
+}
+
+# armbian-config is known to write the SoC prefix into the overlay name, after
+# which the overlay silently does not load. Show the lines so a mangled value
+# is visible now rather than as three dead sensors later.
+show_overlay_lines() {
     echo "Check this reads as a bare overlay name, with no SoC prefix repeated in it:"
-    grep -E '^(overlay_prefix|overlays)=' "$ARMBIAN_ENV" | sed 's/^/    /'
+    grep -E '^(overlay_prefix|overlays)=' "$1" | sed 's/^/    /'
+}
+
+# Reading an I2C device needs membership of the i2c group; without it every
+# sensor fails with a permission error that looks exactly like absent hardware.
+add_user_to_i2c_group() {
+    local user="${SUDO_USER:-}"
+    [ -n "$user" ] || return 0
+    getent group i2c > /dev/null 2>&1 || return 0
+    if id -nG "$user" | tr ' ' '\n' | grep -qx i2c; then
+        echo "$user is already in the i2c group."
+    else
+        usermod -aG i2c "$user"
+        echo "Added $user to the i2c group (log out and back in for it to take)."
+    fi
 }
 
 if [ -f "$ARMBIAN_ENV" ]; then
-    setup_armbian
+    setup_uboot_env "$ARMBIAN_ENV"
+elif [ -f "$ORANGEPI_ENV" ]; then
+    setup_uboot_env "$ORANGEPI_ENV"
 elif [ -f "$PI_CONFIG" ]; then
     setup_raspberry_pi
 else
-    echo "WARNING: neither $ARMBIAN_ENV nor $PI_CONFIG exists." >&2
+    echo "WARNING: none of $ARMBIAN_ENV, $ORANGEPI_ENV or $PI_CONFIG exists." >&2
     echo "         Enable the header I2C bus however this board does it," >&2
     echo "         then re-run to disable the unneeded services." >&2
 fi
+
+add_user_to_i2c_group
 
 # Never boot into the desktop, even if a display manager is installed.
 systemctl set-default multi-user.target

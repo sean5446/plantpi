@@ -36,13 +36,24 @@ check() {
 run_case() {
     local dir="$1"
     mkdir -p "$SANDBOX/$dir"
-    ARMBIAN_ENV="$SANDBOX/$dir/armbianEnv.txt" PI_CONFIG="$SANDBOX/$dir/config.txt" \
+    ARMBIAN_ENV="$SANDBOX/$dir/armbianEnv.txt" \
+    ORANGEPI_ENV="$SANDBOX/$dir/orangepiEnv.txt" \
+    PI_CONFIG="$SANDBOX/$dir/config.txt" \
+    OVERLAY_DIRS="$SANDBOX/$dir/overlay" \
         bash "$SCRIPT" 2>&1
+}
+
+# Install a fake compiled overlay so the name-discovery path has something to
+# find, the way a real image ships them.
+fake_overlay() {
+    mkdir -p "$SANDBOX/$1/overlay"
+    touch "$SANDBOX/$1/overlay/$2.dtbo"
 }
 
 echo "Armbian: appends to an existing overlays line"
 mkdir -p "$SANDBOX/c1"
 printf 'verbosity=1\noverlay_prefix=sun50i-h616\noverlays=uart5\n' > "$SANDBOX/c1/armbianEnv.txt"
+fake_overlay c1 sun50i-h616-i2c1-pi
 out="$(run_case c1)"
 check "overlay added" "$(grep '^overlays=' "$SANDBOX/c1/armbianEnv.txt")" "overlays=uart5 i2c1-pi"
 check "existing overlay kept" "$(grep -c 'uart5' "$SANDBOX/c1/armbianEnv.txt")" "1"
@@ -54,6 +65,7 @@ check "no sed or redirect errors" "$(echo "$out" | grep -ci 'no such file\|undef
 echo "Armbian: creates the overlays line when there is none"
 mkdir -p "$SANDBOX/c2"
 printf 'verbosity=1\noverlay_prefix=sun50i-h616\n' > "$SANDBOX/c2/armbianEnv.txt"
+fake_overlay c2 sun50i-h616-i2c1-pi
 run_case c2 > /dev/null
 check "overlays line written" "$(grep '^overlays=' "$SANDBOX/c2/armbianEnv.txt")" "overlays=i2c1-pi"
 
@@ -83,11 +95,46 @@ check "unrelated lines kept" "$(grep -c '^dtparam=audio=on$' "$SANDBOX/c5/config
 
 # An empty config.txt on a non-Pi board is ignored by the bootloader, so
 # creating one would look like success and change nothing.
+# The Orange Pi Ubuntu image uses orangepiEnv.txt and ships the same bus under
+# a differently-spelled overlay. Hardcoding Armbian's name writes one that
+# resolves to no file, and u-boot ignores that silently.
+echo "Vendor image: edits orangepiEnv.txt with the name that is installed"
+mkdir -p "$SANDBOX/c7"
+printf 'verbosity=1\noverlay_prefix=sun50i-h616\n' > "$SANDBOX/c7/orangepiEnv.txt"
+fake_overlay c7 sun50i-h616-pi-i2c1
+out="$(run_case c7)"
+check "vendor spelling used" "$(grep '^overlays=' "$SANDBOX/c7/orangepiEnv.txt")" "overlays=pi-i2c1"
+check "named the file it found" "$(echo "$out" | grep -c 'sun50i-h616-pi-i2c1.dtbo')" "1"
+
+echo "Vendor image: an already-enabled overlay is left alone"
+mkdir -p "$SANDBOX/c8"
+printf 'overlay_prefix=sun50i-h616\noverlays=pi-i2c1\n' > "$SANDBOX/c8/orangepiEnv.txt"
+fake_overlay c8 sun50i-h616-pi-i2c1
+before="$(cat "$SANDBOX/c8/orangepiEnv.txt")"
+run_case c8 > /dev/null
+check "file unchanged" "$(cat "$SANDBOX/c8/orangepiEnv.txt")" "$before"
+
+echo "No overlay installed: warns instead of writing a name that resolves to nothing"
+mkdir -p "$SANDBOX/c9/overlay"
+printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c9/orangepiEnv.txt"
+out="$(run_case c9)"
+check "no overlays line written" "$(grep -c '^overlays=' "$SANDBOX/c9/orangepiEnv.txt" || true)" "0"
+check "warning printed" "$(echo "$out" | grep -c 'no I2C overlay found')" "1"
+
+echo "Armbian wins when both env files somehow exist"
+mkdir -p "$SANDBOX/c10"
+printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c10/armbianEnv.txt"
+printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c10/orangepiEnv.txt"
+fake_overlay c10 sun50i-h616-i2c1-pi
+run_case c10 > /dev/null
+check "armbian file edited" "$(grep '^overlays=' "$SANDBOX/c10/armbianEnv.txt")" "overlays=i2c1-pi"
+check "vendor file untouched" "$(grep -c '^overlays=' "$SANDBOX/c10/orangepiEnv.txt" || true)" "0"
+
 echo "Unknown board: writes no boot file at all"
 mkdir -p "$SANDBOX/c6"
 out="$(run_case c6)"
 check "nothing created" "$(ls "$SANDBOX/c6" | wc -l | tr -d ' ')" "0"
-check "warning printed" "$(echo "$out" | grep -c 'neither')" "1"
+check "warning printed" "$(echo "$out" | grep -c 'none of')" "1"
 
 echo
 if [ "$failures" -eq 0 ]; then
