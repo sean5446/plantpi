@@ -53,6 +53,12 @@
   {{template "nav" .}}
   <div class="muted">{{.Now}}</div>
 
+  {{if .Override}}
+    <div class="banner override">
+      <div><strong>Schedule paused.</strong> {{.Override}}</div>
+      <form method="post" action="/light"><button name="action" value="resume">Resume schedule</button></form>
+    </div>
+  {{end}}
   {{if .Demo}}<div class="banner demo"><strong>Preview mode.</strong> Simulated readings and a fake grow light — no hardware or network calls.</div>{{end}}
   {{if .Warnings}}
     <details class="banner warn">
@@ -161,7 +167,7 @@
         <a href="/history?view=grow-light"><span class="pill {{if .Plug.On}}state-on{{else}}state-off{{end}}">{{if .Plug.On}}ON{{else}}OFF{{end}}</span></a>
       </div>
       <div class="light-detail">
-        <div>{{.Mode}}{{if .DesiredDiffers}} &middot; switching to {{.Desired}}{{end}}{{if .Next}} &middot; next {{.Next}}{{end}}</div>
+        <div>{{if .Override}}<span class="override-tag">{{.Mode}}</span>{{else}}{{.Mode}}{{end}}{{if .DesiredDiffers}} &middot; switching to {{.Desired}}{{end}}{{if .Next}} &middot; next {{.Next}}{{end}}</div>
         {{if .Plug.Error}}<div class="muted small">{{.Plug.Error}}</div>
         {{else if .LastEvent}}<div class="muted small">{{.LastEvent}}</div>{{end}}
       </div>

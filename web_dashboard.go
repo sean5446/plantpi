@@ -50,9 +50,12 @@ type pageView struct {
 	// DesiredDiffers is true when the schedule wants a state the plug is not
 	// in yet. Showing "desired" always just repeated the ON/OFF pill; showing
 	// it only on a mismatch is the case worth reading.
-	DesiredDiffers  bool
-	Next            string
-	LastEvent       string
+	DesiredDiffers bool
+	Next           string
+	LastEvent      string
+	// Override is the banner sentence, empty when the schedule is in charge.
+	Override        string
+	OverrideState   string
 	Bands           []spectrumBandView
 	RawBands        []spectrumBand
 	SpectrumSummary spectrumSummary
@@ -74,7 +77,7 @@ func (s *Server) view(r *http.Request) pageView {
 		LastEvent: timerSnap.LastEvent,
 	}
 
-	view.Warnings = appendCameraWarning(buildWarnings(sensorSnap, plugSnap), s.cameraSnapshot())
+	view.Warnings = appendCameraWarning(buildWarnings(sensorSnap, plugSnap, timerSnap), s.cameraSnapshot())
 
 	// desiredOn is nil when nothing is driving the light, which is different
 	// from wanting it off.
@@ -83,6 +86,8 @@ func (s *Server) view(r *http.Request) pageView {
 	case timerSnap.Manual != nil:
 		view.Mode = "manual override"
 		desiredOn = timerSnap.Manual
+		view.Override = overrideNotice(timerSnap, time.Now())
+		view.OverrideState = onOff(*timerSnap.Manual)
 	case timerSnap.Enabled:
 		view.Mode = "schedule"
 		desiredOn = timerSnap.Desired

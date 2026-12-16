@@ -34,6 +34,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	sensorSnap := s.sensor.Snapshot()
 	plugSnap := s.plug.Snapshot()
 	cameraSnap := s.cameraSnapshot()
+	timerSnap := s.timer.Snapshot()
 	spectrum := buildSpectrum(sensorSnap)
 	bands := buildSpectrumBands(sensorSnap.Channels)
 	response := statusResponse{
@@ -41,7 +42,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Host:     s.host,
 		Demo:     s.demo,
 		Status:   overallStatus(sensorSnap.Status, plugSnap.Status, cameraSnap.Status),
-		Warnings: appendCameraWarning(buildWarnings(sensorSnap, plugSnap), cameraSnap),
+		Warnings: appendCameraWarning(buildWarnings(sensorSnap, plugSnap, timerSnap), cameraSnap),
 		Sensor: sensorStatus{
 			SensorSnapshot: sensorSnap,
 			Spectrum:       spectrum,
@@ -49,7 +50,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		},
 		Plug:     plugSnap,
 		Camera:   cameraSnap,
-		Schedule: s.timer.Snapshot(),
+		Schedule: timerSnap,
 	}
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		log.Printf("encoding status: %v", err)

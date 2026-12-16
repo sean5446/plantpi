@@ -85,6 +85,7 @@ type TimerSnapshot struct {
 	On          string     `json:"on"`
 	Off         string     `json:"off"`
 	Manual      *bool      `json:"manual,omitempty"`
+	ManualSince *time.Time `json:"manual_since,omitempty"`
 	Desired     *bool      `json:"desired_on,omitempty"`
 	Next        *time.Time `json:"next_transition,omitempty"`
 	NextOn      bool       `json:"next_is_on"`
@@ -100,6 +101,7 @@ type Timer struct {
 	on          clock
 	off         clock
 	manual      *bool
+	manualSince time.Time
 	lastEvent   string
 	lastEventAt time.Time
 }
@@ -136,8 +138,15 @@ func (t *Timer) SetManual(value *bool) {
 	t.mu.Lock()
 	if value == nil {
 		t.manual = nil
+		t.manualSince = time.Time{}
 	} else {
 		copy := *value
+		// Date the override from when the lights were first pinned to this
+		// state, so "held off for 7 hours" stays true across a page reload or
+		// a second press of the same button.
+		if t.manual == nil || *t.manual != copy {
+			t.manualSince = time.Now()
+		}
 		t.manual = &copy
 	}
 	t.mu.Unlock()
@@ -215,6 +224,10 @@ func (t *Timer) Snapshot() TimerSnapshot {
 		value := *t.manual
 		snap.Manual = &value
 		snap.Desired = &value
+		if !t.manualSince.IsZero() {
+			since := t.manualSince
+			snap.ManualSince = &since
+		}
 	} else if t.enabled {
 		value := inWindow(now, t.on, t.off)
 		snap.Desired = &value

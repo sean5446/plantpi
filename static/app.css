@@ -81,6 +81,16 @@ code { font-size: .9em; }
 .banner.demo { background: #1565c0; color: white; }
 .banner.warn { background: #f9a825; color: #222; font-size: 1rem; }
 .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+/* An override stops the schedule silently and outlives the browser session
+   that set it, so it gets the loudest treatment on the page. */
+.banner.override { background: #c62828; color: #fff; border-left: 6px solid #7f0000;
+  display: flex; gap: .9rem; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; font-size: 1rem; }
+.banner.override button { background: #fff; color: #c62828; border: 0; border-radius: 6px;
+  padding: .45rem .9rem; font-weight: 600; cursor: pointer; }
+.banner.override button:hover { background: #ffe3e3; }
+.override-tag { background: #c62828; color: #fff; border-radius: 4px; padding: .05rem .4rem;
+  font-weight: 600; }
 .banner.warn summary { opacity: 1; cursor: pointer; }
 .banner.warn[open] summary { margin-bottom: .3rem; }
 

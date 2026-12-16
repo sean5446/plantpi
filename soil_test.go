@@ -130,7 +130,7 @@ func TestFreshSnapshotIsConnectingNotDisconnected(t *testing.T) {
 			t.Errorf("probe %q status = %q, want %q", probe.Name, probe.Status, statusConnecting)
 		}
 	}
-	if warnings := buildWarnings(snap, PlugSnapshot{Status: statusOK}); len(warnings) != 0 {
+	if warnings := buildWarnings(snap, PlugSnapshot{Status: statusOK}, TimerSnapshot{}); len(warnings) != 0 {
 		t.Errorf("a settling snapshot should raise no warnings, got %v", warnings)
 	}
 
@@ -141,7 +141,7 @@ func TestFreshSnapshotIsConnectingNotDisconnected(t *testing.T) {
 	if snap.Status != statusDisconnected {
 		t.Errorf("status after the settle window = %q, want %q", snap.Status, statusDisconnected)
 	}
-	if warnings := buildWarnings(snap, PlugSnapshot{Status: statusOK}); len(warnings) == 0 {
+	if warnings := buildWarnings(snap, PlugSnapshot{Status: statusOK}, TimerSnapshot{}); len(warnings) == 0 {
 		t.Error("a sensor that never arrived should raise warnings")
 	}
 }

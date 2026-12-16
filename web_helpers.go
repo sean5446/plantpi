@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
+	"time"
 )
 
 func addWarning(warnings *[]string, name, status, detail string) {
@@ -19,8 +21,14 @@ func addWarning(warnings *[]string, name, status, detail string) {
 
 // buildWarnings is shared by the HTML page and /status, so a remote machine
 // sees exactly the same "needs attention" list as the dashboard.
-func buildWarnings(sensorSnap SensorSnapshot, plugSnap PlugSnapshot) []string {
+func buildWarnings(sensorSnap SensorSnapshot, plugSnap PlugSnapshot, timerSnap TimerSnapshot) []string {
 	var warnings []string
+	// An override goes first. It is the one state where every other panel can
+	// look healthy while the schedule is doing nothing at all, so it should
+	// outrank a sensor that is merely noisy.
+	if notice := overrideNotice(timerSnap, time.Now()); notice != "" {
+		warnings = append(warnings, notice)
+	}
 	addWarning(&warnings, "Air sensor", sensorSnap.DHTStatus, sensorSnap.DHTError)
 	addWarning(&warnings, "Light level", sensorSnap.VEMLStatus, sensorSnap.VEMLError)
 	addWarning(&warnings, "Light spectrum", sensorSnap.ASStatus, sensorSnap.ASError)
@@ -34,6 +42,45 @@ func buildWarnings(sensorSnap SensorSnapshot, plugSnap PlugSnapshot) []string {
 	}
 	addWarning(&warnings, "Grow light", plugSnap.Status, plugSnap.Error)
 	return warnings
+}
+
+// overrideNotice describes a manual override in one sentence, or returns ""
+// when the schedule is in charge. Worth saying loudly: an override outlives
+// the session that set it and survives every restart of the browser, so the
+// only evidence that a schedule is not running is this line.
+func overrideNotice(snap TimerSnapshot, now time.Time) string {
+	if snap.Manual == nil {
+		return ""
+	}
+	notice := "Manual override: the grow light is held " +
+		strings.ToUpper(onOff(*snap.Manual)) + " and the schedule is paused"
+	if snap.ManualSince != nil {
+		notice += ", set " + snap.ManualSince.Format("Mon 3:04 PM") +
+			" (" + humanSince(now.Sub(*snap.ManualSince)) + " ago)"
+	}
+	if snap.Enabled {
+		notice += ". Press Resume schedule to go back to " + snap.On + "-" + snap.Off
+	}
+	return notice
+}
+
+// humanSince is deliberately coarse. The reader needs to tell "a moment ago"
+// from "all night", not to read a stopwatch.
+func humanSince(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "moments"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 48*time.Hour:
+		hours, minutes := int(d.Hours()), int(d.Minutes())%60
+		if minutes == 0 {
+			return fmt.Sprintf("%dh", hours)
+		}
+		return fmt.Sprintf("%dh %dm", hours, minutes)
+	default:
+		return fmt.Sprintf("%d days", int(d.Hours())/24)
+	}
 }
 
 // buildSpectrum turns raw channels into wavelength-ordered bands with their
