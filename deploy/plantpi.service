@@ -20,12 +20,15 @@ WorkingDirectory=%h/plantpi
 # defaults, because the defaults are Raspberry Pi ones and every single one of
 # them is wrong on an Allwinner board:
 #   -i2c 2            the header bus; the default 1 is the Pi's
-#   -pin GPIO269      PI13 on header pin 7; GPIO4 is a Broadcom name
+#   -pin gpiochip0:269  PI13 on header pin 7, addressed through the GPIO
+#                       character device. GPIO4 is a Broadcom name, and the
+#                       registry spelling GPIO269 resolves to a sysfs pin
+#                       whose attributes this kernel never permissions.
 #   -camera-backend   no rpicam here, so the ffmpeg/V4L2 path
 ExecStart=%h/plantpi/bin/plantpi \
     -addr :8080 \
     -i2c 2 \
-    -pin GPIO269 \
+    -pin gpiochip0:269 \
     -air am2302 \
     -camera-backend usb \
     -camera-device /dev/video0 \

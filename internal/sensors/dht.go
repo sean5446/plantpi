@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"periph.io/x/conn/v3/gpio"
-	"periph.io/x/conn/v3/gpio/gpioreg"
 	"periph.io/x/host/v3"
 )
 
@@ -15,8 +14,11 @@ import (
 // stretch a pulse past the textbook 26/70 us, and a bad frame is retried rather
 // than thrown away as a whole.
 type DHT struct {
-	pin  gpio.PinIO
-	kind string
+	pin gpio.PinIO
+	// pinName is how the pin was asked for. A line the kernel never named
+	// reports an empty Name(), so this is the only thing worth showing.
+	pinName string
+	kind    string
 	// pull is what the line is biased with while reading. It starts as the
 	// internal pull-up and drops to PullNoChange for good on a board whose
 	// driver cannot set bias. See configureInput.
@@ -35,7 +37,7 @@ func NewDHT(pinName, kind string) (*DHT, error) {
 	if _, err := host.Init(); err != nil {
 		return nil, fmt.Errorf("host init: %w", err)
 	}
-	pin := gpioreg.ByName(pinName)
+	pin := resolvePin(pinName)
 	if pin == nil {
 		return nil, fmt.Errorf("unknown pin %q", pinName)
 	}
@@ -44,6 +46,7 @@ func NewDHT(pinName, kind string) (*DHT, error) {
 	}
 	return &DHT{
 		pin:      pin,
+		pinName:  pinName,
 		kind:     kind,
 		pull:     gpio.PullUp,
 		lastRead: time.Now().Add(-time.Second),
@@ -72,7 +75,9 @@ func (d *DHT) configureInput() error {
 
 // Describe names the part and the pin it is bit-banged on, since on a
 // one-wire sensor the pin is half of what can be wrong.
-func (d *DHT) Describe() string { return d.kind + " on " + d.pin.Name() }
+func (d *DHT) Describe() string {
+	return d.kind + " on " + DescribePin(d.pin, d.pinName)
+}
 
 type dhtEdge struct {
 	level gpio.Level

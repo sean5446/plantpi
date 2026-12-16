@@ -144,12 +144,38 @@ Orange Pi Zero 2W, header pin 7 is PI13, and Allwinner numbers lines as
 `bank × 32 + offset` with PA as bank 0, so that is `8 × 32 + 13 = 269`:
 
 ```sh
-./plantpi -pin GPIO269 ...
+./plantpi -pin gpiochip0:269 ...
 ```
 
 Do not go looking for a name like `PI13`; periph does not register one. Many
 device trees, this board's included, supply no `gpio-line-names` at all, so
 every line comes back `unnamed` from `gpioinfo` and only the number is usable.
+
+**On an Orange Pi, use the `chip:line` form instead**, which addresses the
+line through the kernel's GPIO character device:
+
+```sh
+./plantpi -pin gpiochip0:269 ...
+```
+
+`GPIO269` also resolves, but to the wrong thing. periph registers a pin under
+that name from *both* the character device and the deprecated sysfs
+interface, and the registry keeps whichever registered last -- sysfs. They
+need different permissions, and only one of them is obtainable here:
+
+| | character device | sysfs |
+|---|---|---|
+| needs | access to `/dev/gpiochipN` | every exported pin's attributes chowned |
+| granted by | a udev rule, once, surviving reboots | a udev event on export |
+| works on the H618? | yes | **no** -- that event never fires |
+
+So on this board the sysfs pin's `value` file stays root-owned no matter how
+the udev rule is written, and the usable pin sits hidden behind it in the
+registry. `gpiochip0:269` skips the registry and takes the character device
+directly. The character device cannot just be preferred automatically: with
+no line names there is nothing to look a pin up *by*, and periph offers no
+way to map a registry name onto a chip and offset. Naming the chip is what
+makes it unambiguous.
 
 `cmd/pinprobe` answers this directly rather than by inference -- it prints
 which periph drivers loaded, which failed and why, and every pin name actually

@@ -89,3 +89,43 @@ func TestDHTRemembersTheFallback(t *testing.T) {
 		}
 	}
 }
+
+// A chip reference has to be exact. Treating any name with a colon as one
+// would turn a typo into a silently different line.
+func TestParseChipLine(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		chip string
+		line int
+		ok   bool
+	}{
+		{"gpiochip0:269", "gpiochip0", 269, true},
+		{"gpiochip1:0", "gpiochip1", 0, true},
+		{"GPIO269", "", 0, false},
+		{"GPIO4", "", 0, false},
+		{"gpiochip0", "", 0, false},
+		{"gpiochip0:", "", 0, false},
+		{"gpiochip0:abc", "", 0, false},
+		{"gpiochip0:-1", "", 0, false},
+		{"notachip:269", "", 0, false},
+		{"", "", 0, false},
+	} {
+		chip, line, ok := parseChipLine(tc.name)
+		if ok != tc.ok || chip != tc.chip || line != tc.line {
+			t.Errorf("parseChipLine(%q) = %q, %d, %v; want %q, %d, %v",
+				tc.name, chip, line, ok, tc.chip, tc.line, tc.ok)
+		}
+	}
+}
+
+// An unnamed line has no name to show, so the configured spelling is all the
+// dashboard can usefully display.
+func TestDescribePin(t *testing.T) {
+	if got := DescribePin(nil, "gpiochip0:269"); got != "gpiochip0:269" {
+		t.Errorf("unresolved pin described as %q", got)
+	}
+	named := &fakePin{}
+	if got := DescribePin(named, "whatever"); got != "fake" {
+		t.Errorf("named pin described as %q, want its own name", got)
+	}
+}
