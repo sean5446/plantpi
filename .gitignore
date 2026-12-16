@@ -1,2 +1,13 @@
 /dist/
 /plantpi
+
+# Runtime output. The defaults for -camera-dir, -db and -log-file are relative,
+# so running the app from a checkout -- `make run`, or a local demo instance --
+# drops frames, a database and a log straight into the working tree.
+/frames/
+/data/
+/logs/
+*.log
+*.db
+*.db-wal
+*.db-shm
