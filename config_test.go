@@ -171,8 +171,11 @@ func TestCameraBackendFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.CameraBackend != "auto" || cfg.CameraDevice != "/dev/video0" {
-		t.Errorf("defaults = %q/%q, want auto and /dev/video0", cfg.CameraBackend, cfg.CameraDevice)
+	// The device defaults to auto rather than a node number: /dev/videoN is
+	// assignment order, not identity, and a board with a hardware video
+	// codec can hand the codec video0 on one boot and the camera on the next.
+	if cfg.CameraBackend != "auto" || cfg.CameraDevice != "auto" {
+		t.Errorf("defaults = %q/%q, want auto for both", cfg.CameraBackend, cfg.CameraDevice)
 	}
 	for _, backend := range []string{"auto", "rpicam", "usb", "USB"} {
 		if _, err := LoadConfig([]string{"-camera-backend", backend}); err != nil {

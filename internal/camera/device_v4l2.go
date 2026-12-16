@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -52,11 +53,70 @@ type V4L2 struct {
 // v4l2Sysfs is where the kernel publishes a name for each video node.
 const v4l2Sysfs = "/sys/class/video4linux"
 
+// v4l2ByID lists video nodes by stable identity. Only USB devices appear
+// here, which is the distinction that matters: /dev/videoN numbering is
+// assignment order, not identity, so a board with a hardware video codec can
+// hand the codec /dev/video0 on one boot and the camera on the next. A
+// platform codec never gets a by-id entry.
+const v4l2ByID = "/dev/v4l/by-id"
+
+// AutoDevice asks for the camera to be found rather than named.
+const AutoDevice = "auto"
+
+// defaultV4L2Device is the fallback when nothing can be discovered, which is
+// right often enough to be worth trying before giving up.
+const defaultV4L2Device = "/dev/video0"
+
+// captureSuffix marks the capture node of a device. A UVC webcam exposes
+// several nodes and only the first is the one frames come from; the others
+// carry metadata.
+const captureSuffix = "-video-index0"
+
+// pickDevice resolves the configured device, discovering one when asked to.
+func pickDevice(device, byIDDir string) string {
+	device = strings.TrimSpace(device)
+	if device != "" && device != AutoDevice {
+		return device
+	}
+	if found := firstUSBCamera(byIDDir); found != "" {
+		return found
+	}
+	return defaultV4L2Device
+}
+
+// firstUSBCamera returns the stable path of the first USB capture node, or ""
+// when there is none. Sorted so that two cameras give a stable answer rather
+// than whichever the directory happened to list first.
+func firstUSBCamera(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), captureSuffix) {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return filepath.Join(dir, names[0])
+}
+
 // kernelName reads the human-readable name the kernel gives a video node, for
 // example "HD Pro Webcam C920". Returns "" when the node is not a video device
 // or the kernel published no name, which is not an error worth surfacing: it
 // only costs a nicer label.
 func kernelName(sysfs, device string) string {
+	// A by-id path is a symlink to the real node, and only the node's own
+	// name appears in sysfs. Resolving first is what lets a stable path
+	// still report "HD Pro Webcam C920" rather than falling back to the
+	// name of the capture tool.
+	if resolved, err := filepath.EvalSymlinks(device); err == nil {
+		device = resolved
+	}
 	node := filepath.Base(device)
 	if !strings.HasPrefix(node, "video") {
 		return ""
@@ -73,9 +133,7 @@ func kernelName(sysfs, device string) string {
 // worth catching early is an absent node -- an unplugged webcam, or one that
 // enumerated as a different number -- and os.Stat finds that immediately.
 func DetectV4L2(device string) (string, error) {
-	if device == "" {
-		device = "/dev/video0"
-	}
+	device = pickDevice(device, v4l2ByID)
 	if _, err := os.Stat(device); err != nil {
 		return "", fmt.Errorf("%s is not there: check the webcam is plugged in and see /dev/video*", device)
 	}
@@ -103,7 +161,7 @@ func NewV4L2(device string, opts Options) (*V4L2, error) {
 	if bin == "" {
 		return nil, ErrNoFFmpeg
 	}
-	return &V4L2{bin: bin, dev: device, opts: opts, sysfs: v4l2Sysfs}, nil
+	return &V4L2{bin: bin, dev: pickDevice(device, v4l2ByID), opts: opts, sysfs: v4l2Sysfs}, nil
 }
 
 // Describe prefers the name the kernel gives the device ("HD Pro Webcam C920")

@@ -217,3 +217,51 @@ func TestDetectV4L2ReportsAnAbsentNode(t *testing.T) {
 		t.Errorf("error = %v, want advice to look at /dev/video*", err)
 	}
 }
+
+// /dev/videoN numbering is assignment order, not identity. On a board with a
+// hardware video codec the codec can take video0 on one boot and the camera
+// on the next, so a configured node number is not a stable way to name a
+// webcam. Only USB devices get a by-id entry, which is the distinction.
+func TestPickDeviceFindsTheUSBCamera(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		"usb-046d_HD_Pro_Webcam_C920_4EF4B09F-video-index0",
+		"usb-046d_HD_Pro_Webcam_C920_4EF4B09F-video-index1",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := pickDevice("auto", dir)
+	want := filepath.Join(dir, "usb-046d_HD_Pro_Webcam_C920_4EF4B09F-video-index0")
+	if got != want {
+		t.Errorf("pickDevice = %q, want the index0 capture node %q", got, want)
+	}
+}
+
+// Metadata nodes must not be chosen: frames only come from index0.
+func TestPickDeviceIgnoresNonCaptureNodes(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "usb-cam-video-index1"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := pickDevice("auto", dir); got != "/dev/video0" {
+		t.Errorf("pickDevice = %q, want the fallback when only metadata nodes exist", got)
+	}
+}
+
+func TestPickDeviceKeepsAnExplicitNode(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "usb-cam-video-index0"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := pickDevice("/dev/video3", dir); got != "/dev/video3" {
+		t.Errorf("pickDevice = %q, want the explicitly configured node", got)
+	}
+}
+
+func TestPickDeviceFallsBackWithNoByIDDir(t *testing.T) {
+	if got := pickDevice("auto", filepath.Join(t.TempDir(), "absent")); got != "/dev/video0" {
+		t.Errorf("pickDevice = %q, want /dev/video0", got)
+	}
+}

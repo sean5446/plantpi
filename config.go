@@ -145,7 +145,7 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.cameraRotation = fs.Int("camera-rotation", 0, "rotate captures by 0 or 180 degrees")
 	f.cameraLiveEvery = fs.Duration("camera-live-interval", 5*time.Second, "shortest gap between live-view stills, so an open browser tab cannot starve the sampling loop")
 	f.cameraBackend = fs.String("camera-backend", "auto", "capture backend: auto, rpicam (Pi camera module) or usb (UVC webcam)")
-	f.cameraDevice = fs.String("camera-device", "/dev/video0", "V4L2 device node for the usb backend")
+	f.cameraDevice = fs.String("camera-device", "auto", "V4L2 device for the usb backend: auto finds the first USB camera, or name a node")
 	return fs, f
 }
 
