@@ -1,7 +1,8 @@
-PI_HOST ?= queso@zero.local
-APP_DIR ?= /home/queso/plantpi
+PI_HOST ?= orangepi@zero.local
+APP_DIR ?= /home/orangepi/plantpi
 BINARY  ?= dist/plantpi
-# Pi Zero 2 W here runs a 64-bit OS. For a 32-bit Pi Zero W use:
+# Orange Pi Zero 2W (Allwinner H618) runs a 64-bit OS, as did the Pi Zero 2 W.
+# For a 32-bit Pi Zero W use:
 #   make deploy GOARCH=arm GOARM=6
 GOARCH  ?= arm64
 GOARM   ?= 6
