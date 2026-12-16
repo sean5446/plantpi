@@ -1,12 +1,17 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"plantpi/internal/sensors"
 )
+
+func f64(v float64) *float64 { return &v }
+
+func u16(v uint16) *uint16 { return &v }
 
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
@@ -38,9 +43,9 @@ func TestStoreSeries(t *testing.T) {
 	s := openTestStore(t)
 	reading := Reading{
 		Time:         time.Now(),
-		TemperatureF: 71.8,
-		HumidityPct:  42.5,
-		Lux:          900,
+		TemperatureF: f64(71.8),
+		HumidityPct:  f64(42.5),
+		Lux:          f64(900),
 		Channels:     make([]uint16, len(sensors.AS7343ChannelNames)),
 		Soil:         []Soil{{Name: "Plant A", Percent: 31}},
 		LightOn:      true,
@@ -77,10 +82,10 @@ func TestSeriesBatchMatchesSeries(t *testing.T) {
 	s := openTestStore(t)
 	reading := Reading{
 		Time:         time.Now(),
-		TemperatureF: 71.8,
-		HumidityPct:  42.5,
-		Lux:          900,
-		WhiteCount:   700,
+		TemperatureF: f64(71.8),
+		HumidityPct:  f64(42.5),
+		Lux:          f64(900),
+		WhiteCount:   u16(700),
 		Channels:     make([]uint16, len(sensors.AS7343ChannelNames)),
 		Soil:         []Soil{{Name: "Plant A", Percent: 31}},
 		LightOn:      true,
@@ -128,7 +133,7 @@ func TestStoreRollsUpAndPrunes(t *testing.T) {
 	bucket := base.Unix() - base.Unix()%hourSeconds
 	makeReading := func(temp, wet float64, light bool) Reading {
 		return Reading{
-			TemperatureF: temp,
+			TemperatureF: f64(temp),
 			Channels:     make([]uint16, len(sensors.AS7343ChannelNames)),
 			Soil:         []Soil{{Name: "Plant A", Percent: wet}},
 			LightOn:      light,
@@ -203,5 +208,65 @@ func TestStoreSettings(t *testing.T) {
 	}
 	if string(got) != string(want) {
 		t.Errorf("settings = %s, want %s", got, want)
+	}
+}
+
+// A missing temperature must not be averaged in as a zero. Before the fix the
+// hourly mean divided every sum by the row count, so one gap in an hour of
+// readings pulled the whole hour down.
+func TestRollupAveragesOnlyTheReadingsItHas(t *testing.T) {
+	s := openTestStore(t)
+
+	base := time.Now().UTC()
+	bucket := base.Unix() - base.Unix()%hourSeconds
+	readings := []Reading{
+		{Time: time.Unix(bucket+60, 0), TemperatureF: f64(70), Status: "ok"},
+		{Time: time.Unix(bucket+120, 0), TemperatureF: f64(80), Status: "ok"},
+		// The air sensor has not answered: no temperature to record.
+		{Time: time.Unix(bucket+180, 0), Status: "connecting"},
+	}
+	for _, reading := range readings {
+		if err := s.Save(reading); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.rollupHour(bucket); err != nil {
+		t.Fatal(err)
+	}
+
+	var tempAvg sql.NullFloat64
+	var samples int
+	if err := s.db.QueryRow(`SELECT temp_f, samples FROM hourly WHERE ts = ?`, bucket).
+		Scan(&tempAvg, &samples); err != nil {
+		t.Fatal(err)
+	}
+	if !tempAvg.Valid || tempAvg.Float64 != 75 {
+		t.Errorf("hourly temp = %v, want the mean of the two real readings, 75", tempAvg)
+	}
+	if samples != 3 {
+		t.Errorf("samples = %d, want 3: the row count still counts every reading", samples)
+	}
+}
+
+// An hour with no temperature at all stores NULL, not zero, so the chart shows
+// a gap and the summary leaves it out.
+func TestRollupStoresNullWhenAnHourHasNoReading(t *testing.T) {
+	s := openTestStore(t)
+
+	base := time.Now().UTC()
+	bucket := base.Unix() - base.Unix()%hourSeconds
+	if err := s.Save(Reading{Time: time.Unix(bucket+60, 0), Status: "connecting"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.rollupHour(bucket); err != nil {
+		t.Fatal(err)
+	}
+
+	var tempAvg sql.NullFloat64
+	if err := s.db.QueryRow(`SELECT temp_f FROM hourly WHERE ts = ?`, bucket).Scan(&tempAvg); err != nil {
+		t.Fatal(err)
+	}
+	if tempAvg.Valid {
+		t.Errorf("hourly temp = %v, want NULL for an hour with no reading", tempAvg.Float64)
 	}
 }

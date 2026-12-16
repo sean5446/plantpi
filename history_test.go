@@ -9,6 +9,10 @@ import (
 	"plantpi/internal/store"
 )
 
+func f64(v float64) *float64 { return &v }
+
+func u16(v uint16) *uint16 { return &v }
+
 func TestHistoryChartBucketsAndStats(t *testing.T) {
 	history, err := store.Open(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
@@ -23,10 +27,10 @@ func TestHistoryChartBucketsAndStats(t *testing.T) {
 		channels[blueIndex] = uint16(100 + i)
 		reading := store.Reading{
 			Time:         now.Add(-time.Duration(i) * time.Minute),
-			TemperatureF: 70 + float64(i),
-			HumidityPct:  40,
-			Lux:          100,
-			WhiteCount:   50,
+			TemperatureF: f64(70 + float64(i)),
+			HumidityPct:  f64(40),
+			Lux:          f64(100),
+			WhiteCount:   u16(50),
 			Channels:     channels,
 			Soil:         []store.Soil{{Name: "Plant A", Percent: 30}},
 			LightOn:      i == 0,
@@ -273,8 +277,8 @@ func TestFramingDoesNotClipOutlyingReadings(t *testing.T) {
 	for i, tempF := range []float64{41, 103} {
 		reading := store.Reading{
 			Time:         time.Now().Add(-time.Duration(i) * time.Minute),
-			TemperatureF: tempF,
-			HumidityPct:  40,
+			TemperatureF: f64(tempF),
+			HumidityPct:  f64(40),
 		}
 		if err := history.Save(reading); err != nil {
 			t.Fatal(err)

@@ -21,8 +21,12 @@ func (s *Store) rollupHour(bucket int64) error {
 	}
 	defer rows.Close()
 
+	// Each column carries its own count. Dividing every sum by the row count
+	// would let one missing temperature pull the hour's average toward zero,
+	// which is the same mistake as storing the gap as a zero in the first place.
 	var (
 		n                                           int
+		tempN, humN, luxN, whiteN, lightN           int
 		tempSum, humSum, luxSum, whiteSum, lightSum float64
 		channelSums                                 = make([]float64, len(sensors.AS7343ChannelNames))
 		channelN                                    int
@@ -38,18 +42,23 @@ func (s *Store) rollupHour(bucket int64) error {
 		n++
 		if temp.Valid {
 			tempSum += temp.Float64
+			tempN++
 		}
 		if hum.Valid {
 			humSum += hum.Float64
+			humN++
 		}
 		if lux.Valid {
 			luxSum += lux.Float64
+			luxN++
 		}
 		if white.Valid {
 			whiteSum += white.Float64
+			whiteN++
 		}
 		if light.Valid {
 			lightSum += light.Float64
+			lightN++
 		}
 		var channels []float64
 		if json.Unmarshal([]byte(channelsRaw), &channels) == nil && len(channels) > 0 {
@@ -85,6 +94,13 @@ func (s *Store) rollupHour(bucket int64) error {
 	for name, sum := range soilSums {
 		avgSoil = append(avgSoil, Soil{Name: name, Percent: sum / float64(soilN[name])})
 	}
+	// nil, not zero, when an hour holds no reading for that column.
+	avg := func(sum float64, count int) any {
+		if count == 0 {
+			return nil
+		}
+		return sum / float64(count)
+	}
 	channelsJSON, _ := json.Marshal(avgChannels)
 	soilJSON, _ := json.Marshal(avgSoil)
 
@@ -94,8 +110,8 @@ func (s *Store) rollupHour(bucket int64) error {
 		ON CONFLICT(ts) DO UPDATE SET temp_f=excluded.temp_f, humidity=excluded.humidity,
 		lux=excluded.lux, white=excluded.white, channels=excluded.channels,
 		soil=excluded.soil, light_on=excluded.light_on, samples=excluded.samples`,
-		bucket, tempSum/float64(n), humSum/float64(n), luxSum/float64(n),
-		whiteSum/float64(n), string(channelsJSON), string(soilJSON),
-		lightSum/float64(n), n)
+		bucket, avg(tempSum, tempN), avg(humSum, humN), avg(luxSum, luxN),
+		avg(whiteSum, whiteN), string(channelsJSON), string(soilJSON),
+		avg(lightSum, lightN), n)
 	return err
 }

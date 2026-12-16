@@ -334,6 +334,10 @@ func TestHistoryPage(t *testing.T) {
 	defer history.Close()
 	snap := initialSensorSnapshot(soil)
 	snap.TemperatureF = 71.8
+	// A reading only counts once its sensor has answered, so mark it good:
+	// a snapshot holding a temperature it never read cannot happen in practice.
+	markOK(&snap.DHTOK, &snap.DHTError, &snap.dhtLastGood, time.Now())
+	markOK(&snap.VEMLOK, &snap.VEMLError, &snap.vemlLastGood, time.Now())
 	if err := history.Save(persistReading(snap, PlugSnapshot{})); err != nil {
 		t.Fatal(err)
 	}
@@ -384,6 +388,7 @@ func TestHistoryPageSpectrumAndRanges(t *testing.T) {
 		snap.Channels[i] = uint16(100 + i)
 	}
 	snap.ASOK = true
+	markOK(&snap.ASOK, &snap.ASError, &snap.asLastGood, time.Now())
 	if err := history.Save(persistReading(snap, PlugSnapshot{})); err != nil {
 		t.Fatal(err)
 	}

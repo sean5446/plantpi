@@ -32,12 +32,16 @@ type Soil struct {
 
 // Reading is one sample to persist. It is deliberately owned by this package
 // so persistence does not depend on the dashboard's snapshot types.
+// A nil measurement means "no reading", which is not the same as zero: a
+// sensor that has never answered used to be stored as 0, and 0 degrees is a
+// plausible-looking temperature that quietly became the minimum of the day.
+// The columns are already nullable and the read path skips invalid values.
 type Reading struct {
 	Time         time.Time
-	TemperatureF float64
-	HumidityPct  float64
-	Lux          float64
-	WhiteCount   uint16
+	TemperatureF *float64
+	HumidityPct  *float64
+	Lux          *float64
+	WhiteCount   *uint16
 	Channels     []uint16
 	Soil         []Soil
 	LightOn      bool

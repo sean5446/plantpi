@@ -27,17 +27,28 @@ func persistReading(snap SensorSnapshot, plug PlugSnapshot) store.Reading {
 			WetV:     probe.WetV,
 		}
 	}
-	return store.Reading{
-		Time:         time.Now(),
-		TemperatureF: snap.TemperatureF,
-		HumidityPct:  snap.HumidityPct,
-		Lux:          snap.Lux,
-		WhiteCount:   snap.WhiteCount,
-		Channels:     snap.Channels,
-		Soil:         soil,
-		LightOn:      plug.On,
-		Status:       snap.Status,
+	reading := store.Reading{
+		Time:     time.Now(),
+		Channels: snap.Channels,
+		Soil:     soil,
+		LightOn:  plug.On,
+		Status:   snap.Status,
 	}
+	// Only record a measurement once its sensor has actually produced one. The
+	// snapshot starts zeroed and keeps the last good value afterwards, so
+	// before the first successful read these fields are 0 -- and 0 degrees, or
+	// 0 lux, reads as data rather than as the absence of it. A failed read
+	// after a good one still stores the last known value, which is the point
+	// of keeping it; it is the never-read case that has nothing to say.
+	if snap.dhtLastGood != nil {
+		temperature, humidity := snap.TemperatureF, snap.HumidityPct
+		reading.TemperatureF, reading.HumidityPct = &temperature, &humidity
+	}
+	if snap.vemlLastGood != nil {
+		lux, white := snap.Lux, snap.WhiteCount
+		reading.Lux, reading.WhiteCount = &lux, &white
+	}
+	return reading
 }
 
 // loadSettings reads the JSON blob written by the config page and fills in
