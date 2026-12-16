@@ -1,0 +1,43 @@
+# systemd user unit for plantpi. Install with:
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/plantpi.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now plantpi
+#   loginctl enable-linger "$USER"      # so it starts without a login
+#
+# A user unit rather than a system one: plantpi needs no privileges beyond the
+# i2c and gpio groups, and keeping it in the user session means the database,
+# logs and frames stay owned by the user that deploys it.
+[Unit]
+Description=plantpi plant monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/plantpi
+
+# Everything the board needs is spelled out here rather than left to the
+# defaults, because the defaults are Raspberry Pi ones and every single one of
+# them is wrong on an Allwinner board:
+#   -i2c 2            the header bus; the default 1 is the Pi's
+#   -pin GPIO269      PI13 on header pin 7; GPIO4 is a Broadcom name
+#   -camera-backend   no rpicam here, so the ffmpeg/V4L2 path
+ExecStart=%h/plantpi/bin/plantpi \
+    -addr :8080 \
+    -i2c 2 \
+    -pin GPIO269 \
+    -air am2302 \
+    -camera-backend usb \
+    -camera-device /dev/video0 \
+    -db data/plantpi.db \
+    -log-file logs/plantpi.log \
+    -camera-dir frames \
+    -soil-names A0,A1,A2,A3 \
+    -soil-dry 2.69,2.69,2.69,2.69 \
+    -soil-wet 1.20,1.20,1.20,1.20
+
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

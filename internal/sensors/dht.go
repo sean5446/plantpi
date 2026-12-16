@@ -15,8 +15,12 @@ import (
 // stretch a pulse past the textbook 26/70 us, and a bad frame is retried rather
 // than thrown away as a whole.
 type DHT struct {
-	pin      gpio.PinIO
-	kind     string
+	pin  gpio.PinIO
+	kind string
+	// pull is what the line is biased with while reading. It starts as the
+	// internal pull-up and drops to PullNoChange for good on a board whose
+	// driver cannot set bias. See configureInput.
+	pull     gpio.Pull
 	lastRead time.Time
 }
 
@@ -41,11 +45,30 @@ func NewDHT(pinName, kind string) (*DHT, error) {
 	return &DHT{
 		pin:      pin,
 		kind:     kind,
+		pull:     gpio.PullUp,
 		lastRead: time.Now().Add(-time.Second),
 	}, nil
 }
 
 func (d *DHT) Close() error { return d.pin.Out(gpio.High) }
+
+// configureInput turns the line around to read the sensor's reply.
+//
+// The internal pull-up is asked for first because it holds the idle line high
+// where a board offers one. Not every driver does: periph's sysfs GPIO has no
+// way to set bias at all, and on an Allwinner board that is the driver you
+// get. That is not fatal, because a DHT needs an external pull-up on the data
+// line regardless -- the internal one was always belt and braces. So fall
+// back once and remember it, rather than failing every reading for the life
+// of the process on a board that is never going to support it.
+func (d *DHT) configureInput() error {
+	err := d.pin.In(d.pull, gpio.NoEdge)
+	if err == nil || d.pull == gpio.PullNoChange {
+		return err
+	}
+	d.pull = gpio.PullNoChange
+	return d.pin.In(d.pull, gpio.NoEdge)
+}
 
 // Describe names the part and the pin it is bit-banged on, since on a
 // one-wire sensor the pin is half of what can be wrong.
@@ -80,7 +103,7 @@ func (d *DHT) read() (humidity, temperature float64, err error) {
 
 	_ = d.pin.Out(gpio.Low)
 	time.Sleep(18 * time.Millisecond)
-	if err := d.pin.In(gpio.PullUp, gpio.NoEdge); err != nil {
+	if err := d.configureInput(); err != nil {
 		_ = d.pin.Out(gpio.High)
 		return 0, 0, fmt.Errorf("pin input: %w", err)
 	}
