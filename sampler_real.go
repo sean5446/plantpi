@@ -6,6 +6,7 @@ import (
 
 	"periph.io/x/conn/v3/i2c"
 	"periph.io/x/conn/v3/i2c/i2creg"
+	"periph.io/x/host/v3"
 
 	"plantpi/internal/sensors"
 )
@@ -31,6 +32,21 @@ type realSampler struct {
 
 func newRealSampler(cfg Config) *realSampler {
 	r := &realSampler{soil: cfg.Soil}
+
+	// periph registers its bus and pin drivers here, and nothing can be
+	// opened until it has run. This used to happen as a side effect of
+	// constructing the DHT, which was already fragile and broke outright
+	// once the I2C bus was opened first -- and would break again for an
+	// I2C air sensor, where no DHT is constructed at all. So it is done
+	// explicitly, before anything asks for a bus or a pin.
+	//
+	// A failure here is not fatal. On a board where the GPIO character
+	// device is root-only, periph reports the pin drivers as failed while
+	// the I2C driver registers perfectly well; treating that as fatal
+	// would throw away every working sensor over one that is not.
+	if _, err := host.Init(); err != nil {
+		log.Printf("sensor: periph init (some drivers may be unavailable): %v", err)
+	}
 
 	// The bus is opened before the air sensor is built, because the air
 	// sensor may itself live on it. A bus that fails to open is fatal to

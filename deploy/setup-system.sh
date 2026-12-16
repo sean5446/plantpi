@@ -17,6 +17,7 @@ ARMBIAN_ENV="${ARMBIAN_ENV:-/boot/armbianEnv.txt}"
 # Armbian and the vendor's own Ubuntu/Debian images use the same u-boot
 # key=value format, under different names.
 ORANGEPI_ENV="${ORANGEPI_ENV:-/boot/orangepiEnv.txt}"
+GPIO_RULES="${GPIO_RULES:-/etc/udev/rules.d/60-plantpi-gpio.rules}"
 
 # Where a u-boot image keeps its compiled overlays.
 OVERLAY_DIRS="${OVERLAY_DIRS:-/boot/dtb/allwinner/overlay /boot/dtb/overlay /boot/overlay-user}"
@@ -139,18 +140,53 @@ show_overlay_lines() {
     grep -E '^(overlay_prefix|overlays)=' "$1" | sed 's/^/    /'
 }
 
-# Reading an I2C device needs membership of the i2c group; without it every
-# sensor fails with a permission error that looks exactly like absent hardware.
-add_user_to_i2c_group() {
-    local user="${SUDO_USER:-}"
+# Reading a device needs membership of its group; without it every sensor on
+# that bus fails with a permission error that looks exactly like absent
+# hardware.
+ensure_group_member() {
+    local group="$1" user="${SUDO_USER:-}"
     [ -n "$user" ] || return 0
-    getent group i2c > /dev/null 2>&1 || return 0
-    if id -nG "$user" | tr ' ' '\n' | grep -qx i2c; then
-        echo "$user is already in the i2c group."
+    getent group "$group" > /dev/null 2>&1 || return 0
+    if id -nG "$user" | tr ' ' '\n' | grep -qx "$group"; then
+        echo "$user is already in the $group group."
     else
-        usermod -aG i2c "$user"
-        echo "Added $user to the i2c group (log out and back in for it to take)."
+        usermod -aG "$group" "$user"
+        echo "Added $user to the $group group (log out and back in for it to take)."
     fi
+}
+
+# Some vendor images ship the GPIO character device as root-only and have no
+# gpio group at all. The effect is confusing: every I2C sensor works while the
+# one-wire air sensor alone fails, which reads as a broken sensor rather than
+# as a permissions problem. periph needs this to enumerate pins.
+setup_gpio_access() {
+    if ! getent group gpio > /dev/null 2>&1; then
+        groupadd -r gpio
+        echo "Created the gpio group."
+    fi
+
+    if [ -f "$GPIO_RULES" ]; then
+        echo "$GPIO_RULES is already present."
+    else
+        cat > "$GPIO_RULES" <<'RULES'
+# Installed by plantpi: let the gpio group use the GPIO character device and
+# the older sysfs interface, so a one-wire sensor can be read without root.
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"
+SUBSYSTEM=="gpio", ACTION=="add", PROGRAM="/bin/sh -c 'chown -R root:gpio /sys/class/gpio && chmod -R 770 /sys/class/gpio'"
+RULES
+        echo "Wrote $GPIO_RULES."
+    fi
+
+    ensure_group_member gpio
+
+    # Apply to the devices that already exist, so this does not need a reboot
+    # of its own on top of the one the overlay needs.
+    if command -v udevadm > /dev/null 2>&1; then
+        udevadm control --reload-rules 2>/dev/null || true
+        udevadm trigger --subsystem-match=gpio 2>/dev/null || true
+    fi
+    chgrp gpio /dev/gpiochip* 2>/dev/null || true
+    chmod 660 /dev/gpiochip* 2>/dev/null || true
 }
 
 if [ -f "$ARMBIAN_ENV" ]; then
@@ -165,7 +201,8 @@ else
     echo "         then re-run to disable the unneeded services." >&2
 fi
 
-add_user_to_i2c_group
+ensure_group_member i2c
+setup_gpio_access
 
 # Never boot into the desktop, even if a display manager is installed.
 systemctl set-default multi-user.target
@@ -203,7 +240,14 @@ does not reliably match the overlay name, so check rather than assume:
 plantpi's sensors answer at 0x10 (VEML7700), 0x39 (AS7343) and 0x48 (ADS1115);
 an SHT4x air sensor answers at 0x44. Pass the bus that shows them as -i2c N.
 
+Find the GPIO line for the one-wire air sensor the same way -- the name
+depends on the board, and GPIO4 is a Raspberry Pi name that means nothing
+elsewhere:
+
+    gpioinfo | grep -i -A2 -B2 'line *269'   # PI13, header pin 7 on a Zero 2W
+
 Packages you may still need:
     apt install i2c-tools        # i2cdetect, for the check above
+    apt install gpiod            # gpioinfo, for the check above
     apt install ffmpeg           # only for -camera-backend usb
 NEXT

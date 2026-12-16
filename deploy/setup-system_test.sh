@@ -13,11 +13,17 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/setup-system.sh"
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf "$SANDBOX"' EXIT
 
+# Stub everything that would change this machine. getent reports "no such
+# group" so the group-creating path is the one exercised; the rest succeed
+# silently. Without these the script would try to add real groups and write
+# real udev rules on whatever machine runs the tests.
 mkdir -p "$SANDBOX/bin"
-for cmd in systemctl raspi-config; do
+for cmd in systemctl raspi-config groupadd usermod udevadm chgrp chmod; do
     printf '#!/bin/sh\nexit 0\n' > "$SANDBOX/bin/$cmd"
     chmod +x "$SANDBOX/bin/$cmd"
 done
+printf '#!/bin/sh\nexit 2\n' > "$SANDBOX/bin/getent"
+chmod +x "$SANDBOX/bin/getent"
 export PATH="$SANDBOX/bin:$PATH"
 
 failures=0
@@ -40,6 +46,7 @@ run_case() {
     ORANGEPI_ENV="$SANDBOX/$dir/orangepiEnv.txt" \
     PI_CONFIG="$SANDBOX/$dir/config.txt" \
     OVERLAY_DIRS="$SANDBOX/$dir/overlay" \
+    GPIO_RULES="$SANDBOX/$dir/60-plantpi-gpio.rules" \
         bash "$SCRIPT" 2>&1
 }
 
@@ -133,8 +140,33 @@ check "vendor file untouched" "$(grep -c '^overlays=' "$SANDBOX/c10/orangepiEnv.
 echo "Unknown board: writes no boot file at all"
 mkdir -p "$SANDBOX/c6"
 out="$(run_case c6)"
-check "nothing created" "$(ls "$SANDBOX/c6" | wc -l | tr -d ' ')" "0"
+# Name the boot files explicitly rather than counting the directory: the
+# gpio udev rule legitimately lands here too under test.
+check "no armbianEnv.txt" "$([ -e "$SANDBOX/c6/armbianEnv.txt" ] && echo yes || echo no)" "no"
+check "no orangepiEnv.txt" "$([ -e "$SANDBOX/c6/orangepiEnv.txt" ] && echo yes || echo no)" "no"
+check "no config.txt" "$([ -e "$SANDBOX/c6/config.txt" ] && echo yes || echo no)" "no"
 check "warning printed" "$(echo "$out" | grep -c 'none of')" "1"
+
+# A root-only GPIO character device makes the one-wire sensor alone fail while
+# every I2C sensor works, which reads as broken hardware rather than as
+# permissions.
+echo "GPIO access: writes a udev rule granting the gpio group access"
+mkdir -p "$SANDBOX/c11"
+printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c11/orangepiEnv.txt"
+fake_overlay c11 sun50i-h616-pi-i2c1
+run_case c11 > /dev/null
+check "rule file written" "$([ -f "$SANDBOX/c11/60-plantpi-gpio.rules" ] && echo yes)" "yes"
+check "covers the chardev" "$(grep -c 'KERNEL=="gpiochip\*"' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
+check "covers sysfs too" "$(grep -c 'chown -R root:gpio /sys/class/gpio' "$SANDBOX/c11/60-plantpi-gpio.rules")" "1"
+
+echo "GPIO access: an existing rule is not overwritten"
+mkdir -p "$SANDBOX/c12"
+printf 'overlay_prefix=sun50i-h616\n' > "$SANDBOX/c12/orangepiEnv.txt"
+fake_overlay c12 sun50i-h616-pi-i2c1
+printf '# hand-written, do not clobber\n' > "$SANDBOX/c12/60-plantpi-gpio.rules"
+out="$(run_case c12)"
+check "left alone" "$(cat "$SANDBOX/c12/60-plantpi-gpio.rules")" "# hand-written, do not clobber"
+check "said so" "$(echo "$out" | grep -c 'already present')" "1"
 
 echo
 if [ "$failures" -eq 0 ]; then
