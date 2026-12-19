@@ -69,6 +69,7 @@ func NewServer(sensor SensorReader, plug Actuator, timer *Timer, history *store.
 		"minutes":     intervalMinutes,
 		"human":       humanInterval,
 		"field":       newIntervalField,
+		"vpdGauge":    newVPDGauge,
 	}).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
 		return nil, err

@@ -154,3 +154,27 @@ summary { cursor: pointer; opacity: .8; }
      their names; the plant-role captions live on in each bar's tooltip. */
   .band-tag { display: none; }
 }
+
+/* The VPD comfort scale. A deficit in kPa means nothing on its own, so the
+   card draws where the reading sits against the range plants actually want.
+   Bands are drawn to scale, not as equal blocks, so the distance between the
+   needle and the green stretch is honest. */
+.metric.vpd .value { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem; }
+.vpd-verdict { font-size: .7rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; padding: .1rem .4rem; border-radius: 999px; }
+.vpd-verdict.wet, .vpd-zone.wet { background: #1565c0; }
+.vpd-verdict.humid, .vpd-zone.humid { background: #00897b; }
+.vpd-verdict.ideal, .vpd-zone.ideal { background: #2e7d32; }
+.vpd-verdict.dry, .vpd-zone.dry { background: #ef6c00; }
+.vpd-verdict.arid, .vpd-zone.arid { background: #c62828; }
+.vpd-verdict { color: #fff; }
+
+.vpd-gauge { position: relative; margin: .45rem 0 0; }
+.vpd-track { display: flex; height: .5rem; border-radius: 999px; overflow: hidden; }
+/* Bands other than the one we are in are dimmed, so the eye lands on the
+   reading rather than on five competing colours. */
+.vpd-zone { opacity: .35; }
+.vpd-zone.on { opacity: 1; }
+.vpd-needle { position: absolute; top: -.18rem; width: .18rem; height: .86rem; margin-left: -.09rem;
+  background: currentColor; border-radius: 999px; box-shadow: 0 0 0 .13rem Canvas; }
+.vpd-ticks { display: flex; justify-content: space-between; font-size: .65rem; margin-top: .2rem;
+  color: color-mix(in srgb, currentColor 60%, transparent); }

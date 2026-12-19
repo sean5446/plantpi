@@ -83,9 +83,20 @@
         <div class="label">Humidity {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
         <div class="value"><a href="/history?metric=humidity">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</a></div>
       </div>
-      <div class="metric">
-        <div class="label">VPD <span class="tip tip-wide" data-tip="Vapour pressure deficit: how much more water the air could hold, which is what the plant's transpiration actually responds to. Humidity alone says nothing without the temperature beside it. Most foliage houseplants sit happily between 0.8 and 1.2 kPa. Derived from the two readings here, and measured at air temperature rather than leaf temperature.">&#9432;</span></div>
-        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.2f" .Sensor.VPDkPa}} kPa{{else}}&mdash;{{end}}</div>
+      <div class="metric vpd">
+        <div class="label">VPD <span class="tip tip-wide" data-tip="Vapour pressure deficit: how much more water the air could hold, which is what a plant's transpiration actually responds to. Humidity alone says nothing without the temperature beside it.">&#9432;</span></div>
+        {{if .Sensor.DHTOK}}{{with vpdGauge .Sensor.VPDkPa}}
+        <div class="value">{{printf "%.2f" .Reading}} kPa <span class="vpd-verdict {{.Verdict.Key}}">{{.Verdict.Label}}</span></div>
+        <div class="vpd-gauge tip tip-wide" data-tip="{{.Tip}}">
+          <div class="vpd-track">
+            {{range .Zones}}<span class="vpd-zone {{.Key}}{{if .Current}} on{{end}}" style="width: {{printf "%.1f" .WidthPct}}%"></span>{{end}}
+          </div>
+          <span class="vpd-needle" style="left: {{printf "%.1f" .NeedlePc}}%"></span>
+          <div class="vpd-ticks"><span>0</span><span>dry &rarr;</span><span>2 kPa</span></div>
+        </div>
+        {{end}}{{else}}
+        <div class="value">&mdash;</div>
+        {{end}}
       </div>
     </div>
 
