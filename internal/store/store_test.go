@@ -320,3 +320,22 @@ func TestStoreUsesWALSoTheCardSurvives(t *testing.T) {
 		}
 	}
 }
+
+// synchronous is a per-connection setting, so it has to come from the DSN:
+// applied once over an open handle it reverts to FULL as soon as
+// database/sql opens a replacement connection, silently undoing the change
+// that keeps the card alive.
+func TestDSNCarriesTheWriteSettings(t *testing.T) {
+	got := dsn("/home/pi/plantpi/data/plantpi.db")
+	for _, want := range []string{"journal_mode(WAL)", "synchronous(NORMAL)", "busy_timeout(5000)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("dsn is missing %s: %s", want, got)
+		}
+	}
+	// A path that already carries its own parameters is left as it is,
+	// rather than having a second ? appended to it.
+	custom := "file:/tmp/x.db?_pragma=journal_mode(DELETE)"
+	if dsn(custom) != custom {
+		t.Errorf("dsn rewrote a path that already had parameters: %s", dsn(custom))
+	}
+}

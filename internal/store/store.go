@@ -3,7 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go: keeps the Pi build CGO_ENABLED=0
@@ -60,7 +60,12 @@ func Open(path string) (*Store, error) {
 	if path == "" {
 		return nil, nil
 	}
-	db, err := sql.Open("sqlite", path)
+	// The pragmas go in the DSN so the driver applies them to every
+	// connection it opens. journal_mode is a property of the file and
+	// persists, but synchronous is per-connection: set once over an open
+	// handle it silently reverts to FULL the moment database/sql replaces
+	// that connection, and nothing anywhere would say so.
+	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, err
 	}
@@ -81,13 +86,7 @@ func Open(path string) (*Store, error) {
 	// cut can lose the last few transactions -- which here is the last
 	// minute of sensor readings, against a database that is never
 	// corrupted either way. That is an easy trade for a houseplant.
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL`); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("setting the write mode: %w", err)
-	}
-
 	_, err = db.Exec(`
-		PRAGMA busy_timeout=5000;
 		CREATE TABLE IF NOT EXISTS readings (
 			ts INTEGER PRIMARY KEY,
 			temp_f REAL, humidity REAL, lux REAL, white INTEGER,
@@ -170,4 +169,18 @@ func (s *Store) prune(now time.Time) error {
 	}
 	_, err := s.db.Exec(`DELETE FROM hourly WHERE ts < ?`, now.Add(-RollupRetention).Unix())
 	return err
+}
+
+// dsn builds the connection string. An in-memory or already-decorated path
+// is left alone; anything else gets the write settings that keep the SD
+// card alive, applied per connection.
+func dsn(path string) string {
+	if strings.Contains(path, "?") || strings.HasPrefix(path, ":memory:") {
+		return path
+	}
+	return path + "?" + strings.Join([]string{
+		"_pragma=journal_mode(WAL)",
+		"_pragma=synchronous(NORMAL)",
+		"_pragma=busy_timeout(5000)",
+	}, "&")
 }
