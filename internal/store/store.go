@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go: keeps the Pi build CGO_ENABLED=0
@@ -64,6 +65,27 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite writes are serialized
+
+	// The database lives on an SD card that a history row is written to
+	// every minute, and flash wears out by erase cycle rather than by byte.
+	//
+	// SQLite's default rollback journal is close to the worst case for
+	// that. Every single commit creates a -journal file, writes the
+	// original pages into it, fsyncs, writes the new pages, fsyncs again,
+	// then deletes the journal -- and ext4 journals each of those metadata
+	// operations in turn. Measured on the Pi, that cost about 500 MB of
+	// card writes a day to store a few hundred kilobytes of readings.
+	//
+	// WAL appends commits to one file that is reused, and NORMAL fsyncs at
+	// a checkpoint rather than on every commit. The trade is that a power
+	// cut can lose the last few transactions -- which here is the last
+	// minute of sensor readings, against a database that is never
+	// corrupted either way. That is an easy trade for a houseplant.
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL`); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("setting the write mode: %w", err)
+	}
+
 	_, err = db.Exec(`
 		PRAGMA busy_timeout=5000;
 		CREATE TABLE IF NOT EXISTS readings (

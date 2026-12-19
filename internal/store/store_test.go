@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -296,5 +297,26 @@ func TestSeriesDerivesVPDOnlyWhenBothHalvesAreThere(t *testing.T) {
 	}
 	if got := points[0].Value; math.Abs(got-1.634) > 0.01 {
 		t.Errorf("VPD = %.3f kPa, want about 1.63", got)
+	}
+}
+
+// The database sits on an SD card taking a write a minute, and the default
+// rollback journal creates, fsyncs and deletes a journal file on every
+// single commit. Measured on the Pi that was about 500 MB of card writes a
+// day. WAL is not a preference here; it is the difference between a card
+// that lasts and one that does not.
+func TestStoreUsesWALSoTheCardSurvives(t *testing.T) {
+	s := openTestStore(t)
+	for _, c := range []struct{ pragma, want string }{
+		{"journal_mode", "wal"},
+		{"synchronous", "1"}, // NORMAL
+	} {
+		var got string
+		if err := s.db.QueryRow("PRAGMA " + c.pragma).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.EqualFold(got, c.want) {
+			t.Errorf("%s = %q, want %q", c.pragma, got, c.want)
+		}
 	}
 }
