@@ -167,3 +167,36 @@ func TestSampleFramesLeavesShortArchivesAlone(t *testing.T) {
 		t.Errorf("an uncapped format dropped frames: got %d, want 5", len(got))
 	}
 }
+
+// ffmpeg resolves paths inside a concat script against the script's own
+// directory, not the working directory, and the script is written to the
+// temporary directory. A relatively configured archive -- which is how the
+// service runs, with -camera-dir frames -- therefore sent ffmpeg looking
+// under /tmp until the entries were made absolute.
+func TestVideoRendersFromARelativeArchiveDir(t *testing.T) {
+	dir := t.TempDir()
+	writeFrames(t, dir, 2)
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(filepath.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(wd) })
+
+	archive, err := NewArchive(filepath.Base(dir), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewVideo(archive, MP4).Render(context.Background()); err != nil {
+		t.Fatalf("rendering from a relative archive dir: %v", err)
+	}
+}
+
+func TestConcatQuoteEscapesASingleQuote(t *testing.T) {
+	if got, want := concatQuote("/home/pat's pi/frames"), `'/home/pat'\''s pi/frames'`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

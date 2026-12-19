@@ -346,18 +346,27 @@ func (s *Server) serveTimelapse(w http.ResponseWriter, r *http.Request, format c
 }
 
 func (s *Server) cameraTimelapseState(w http.ResponseWriter, r *http.Request) {
-	// The page polls one endpoint while either render is running, so the
-	// answer is "is anything still going", not the state of one format.
-	state := camera.VideoState{}
+	// The page polls this to answer "is anything still going", but the
+	// per-format state is reported too: an earlier version returned only
+	// the running render, so a failed one left an empty object and the
+	// reason for the failure was only in the log.
+	body := struct {
+		Rendering bool                         `json:"rendering"`
+		Formats   map[string]camera.VideoState `json:"formats"`
+	}{Formats: map[string]camera.VideoState{}}
+
 	for _, format := range []camera.Format{camera.MP4, camera.GIF} {
-		if video := s.timelapseRenderer(format); video != nil {
-			if current := video.State(); current.Rendering {
-				state = current
-			}
+		video := s.timelapseRenderer(format)
+		if video == nil {
+			continue
 		}
+		state := video.State()
+		body.Formats[format.Name] = state
+		body.Rendering = body.Rendering || state.Rendering
 	}
+
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(state); err != nil {
+	if err := json.NewEncoder(w).Encode(body); err != nil {
 		log.Printf("camera: writing timelapse state: %v", err)
 	}
 }

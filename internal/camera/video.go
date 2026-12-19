@@ -255,6 +255,16 @@ func sampleFrames(frames []Frame, max int) []Frame {
 // retention policy removed, or a capture that failed -- and a pattern would
 // stop at the first missing number.
 func (v *Video) writeConcatList(frames []Frame) (string, error) {
+	// Absolute, because ffmpeg resolves a path inside a concat script
+	// against the script's own directory rather than the working directory.
+	// The script lives in the temporary directory and the archive is often
+	// configured relatively -- the service runs with -camera-dir frames --
+	// so relative entries sent ffmpeg looking in /tmp/frames.
+	dir, err := filepath.Abs(v.archive.Dir())
+	if err != nil {
+		return "", err
+	}
+
 	file, err := os.CreateTemp("", "plantpi-timelapse-*.txt")
 	if err != nil {
 		return "", err
@@ -264,15 +274,22 @@ func (v *Video) writeConcatList(frames []Frame) (string, error) {
 	var script strings.Builder
 	seconds := 1.0 / float64(VideoFPS)
 	for _, frame := range frames {
-		fmt.Fprintf(&script, "file '%s'\nduration %.5f\n", filepath.Join(v.archive.Dir(), frame.Name), seconds)
+		fmt.Fprintf(&script, "file %s\nduration %.5f\n", concatQuote(filepath.Join(dir, frame.Name)), seconds)
 	}
 	// The concat demuxer gives the last entry no duration of its own, so it
 	// is repeated: without this the closing frame is dropped, and the last
 	// frame is the one you most want to see.
-	fmt.Fprintf(&script, "file '%s'\n", filepath.Join(v.archive.Dir(), frames[len(frames)-1].Name))
+	fmt.Fprintf(&script, "file %s\n", concatQuote(filepath.Join(dir, frames[len(frames)-1].Name)))
 
 	if _, err := file.WriteString(script.String()); err != nil {
 		return "", err
 	}
 	return file.Name(), nil
+}
+
+// concatQuote wraps a path for ffmpeg's concat script, where a single quote
+// inside a quoted string is closed, escaped and reopened. Frame names are
+// generated and safe, but the archive directory comes from a flag.
+func concatQuote(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
