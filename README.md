@@ -8,18 +8,29 @@ A single Go binary for a Raspberry Pi Zero W / Zero 2 W that:
   to **4 named capacitive soil moisture probes** (AIN0–AIN3 on one ADS1115) over I²C,
 - controls a **smart plug** (WeMo by SSDP discovery or host/IP, or a Tasmota
   plug by host) through a small driver interface,
+- derives **VPD** (vapour pressure deficit) from the air readings and shows it
+  against the range plants actually want, because relative humidity means
+  nothing without the temperature beside it,
 - captures stills from a **Raspberry Pi camera module** (Camera Module 3 / IMX708
-  and anything else `rpicam-still` supports) for a live view and a timelapse,
-  skipping frames while the grow light is off,
+  and anything else `rpicam-still` supports) or a **USB webcam** via ffmpeg, for
+  a live view and a timelapse, skipping frames while the grow light is off,
+- assembles those frames into an **MP4 or a GIF** on demand,
 - serves a dashboard with manual overrides, a settings page holding the daily
   light window, every sampling interval and the log tail, and composite history
-  charts,
+  charts you can annotate with **events** — repotted, fed, moved — so a step
+  change still makes sense months later,
 - exposes `GET /status` (current state as JSON), `GET /logs.txt` (plain-text log
   tail) and `GET /healthz`.
 
 Live readings and manual overrides are in memory; settings and history persist in
 SQLite; timelapse frames are JPEG files on disk. The repo does not include a service file; on the Pi it runs as a user
 systemd service.
+
+![The plantpi dashboard: climate with a VPD comfort gauge, light level, a
+spectrum breakdown and four soil probes](docs/dashboard.png)
+
+*Reproduce it without any hardware:
+`go run . -demo -demo-faults=false -db ""`*
 
 ## Wiring
 
