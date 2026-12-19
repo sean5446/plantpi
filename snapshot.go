@@ -103,7 +103,16 @@ func finalizeSensorSnapshot(snap *SensorSnapshot) {
 	settling := !snap.startedAt.IsZero() && time.Since(snap.startedAt) < sensorSettleWindow
 
 	snap.DHTStatus = statusFor(snap.DHTOK, snap.dhtLastGood, settling)
-	snap.VPDkPa = sensors.VapourPressureDeficitKPa(snap.TemperatureF, snap.HumidityPct)
+	// Only once the air sensor has actually answered. Before that the
+	// snapshot holds zeros, and 0 °F at 0 % RH is a real pair of numbers
+	// that yields a real-looking 0.15 kPa -- a fabricated reading from a
+	// sensor that has never read, published through /status to anything
+	// scraping it. omitempty then leaves the field out entirely, which is
+	// the honest answer.
+	snap.VPDkPa = 0
+	if snap.dhtLastGood != nil {
+		snap.VPDkPa = sensors.VapourPressureDeficitKPa(snap.TemperatureF, snap.HumidityPct)
+	}
 	snap.VEMLStatus = statusFor(snap.VEMLOK, snap.vemlLastGood, settling)
 	snap.ASStatus = statusFor(snap.ASOK, snap.asLastGood, settling)
 	for i := range snap.Soil {
