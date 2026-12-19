@@ -50,6 +50,7 @@ type Gate func() (capture bool, why string)
 type Camera struct {
 	dev     Device
 	archive *Archive
+	video   *Video
 	enabled bool
 
 	// liveMin throttles the live view. A still on a Pi Zero 2 W costs a second
@@ -88,6 +89,7 @@ func New(dev Device, archive *Archive, enabled bool, liveMin, interval time.Dura
 	}
 	if archive != nil {
 		c.snap.Dir = archive.Dir()
+		c.video = NewVideo(archive)
 	}
 	if !enabled {
 		c.snap.Error = ErrDisabled.Error()
@@ -184,6 +186,10 @@ func (c *Camera) Snapshot() Snapshot {
 	}
 	return snap
 }
+
+// Video is the timelapse renderer, or nil when there is no archive to
+// assemble.
+func (c *Camera) Video() *Video { return c.video }
 
 func (c *Camera) Frames() ([]Frame, error) {
 	if c.archive == nil {

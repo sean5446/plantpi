@@ -14,6 +14,12 @@
     .toolbar label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
     input[type=range] { vertical-align: middle; }
     .empty { opacity: .7; padding: 2rem 0; text-align: center; }
+    /* The rendered film sits under the frame scrubber: the scrubber is for
+       picking out a moment, the video for watching the whole thing. */
+    .film { margin-top: 1.4rem; border-top: 1px solid var(--faint); padding-top: 1rem; }
+    .film video { aspect-ratio: 16 / 9; }
+    .film .toolbar { margin-top: .7rem; gap: .6rem; display: flex; align-items: center; flex-wrap: wrap; }
+    .film .toolbar a { font-size: .9rem; }
   </style>
   {{template "head" .}}
 </head>
@@ -82,6 +88,38 @@
       </div>
     </div>
     <p class="empty" id="no-frames">Loading frames…</p>
+
+    {{with .Video}}{{if .Available}}
+    <div class="film">
+      <h3>Video</h3>
+      {{if .Rendering}}
+        <p class="empty" id="rendering">Assembling the film from {{$.Snapshot.Frames}} frames&hellip;</p>
+      {{else if .Ready}}
+        <video class="shot" controls preload="metadata" playsinline src="/camera/timelapse.mp4"></video>
+        <div class="facts">
+          {{if .Frames}}<span><b>Frames:</b> {{.Frames}}</span>{{end}}
+          {{with .Runtime}}<span><b>Runs for:</b> {{.}}</span>{{end}}
+          {{with .Size}}<span><b>Size:</b> {{.}}</span>{{end}}
+          {{with .Built}}<span><b>Built:</b> {{.}}</span>{{end}}
+        </div>
+      {{else}}
+        <p class="empty">No film built yet.</p>
+      {{end}}
+      {{if .Stale}}<p class="muted small">Frames have arrived since this was built — rebuild to include them.</p>{{end}}
+      {{with .Error}}<p class="error">{{.}}</p>{{end}}
+      <div class="toolbar">
+        <form method="post" action="/camera/timelapse">
+          <button type="submit"{{if .Rendering}} disabled{{end}}>{{if .Ready}}Rebuild video{{else}}Build video{{end}}</button>
+        </form>
+        {{if .Ready}}<a href="/camera/timelapse.mp4" download>Download MP4</a>{{end}}
+      </div>
+      <p class="muted small">
+        Assembled on demand with ffmpeg at {{$.VideoFPS}} fps, so a frame the retention
+        limits removed simply stops appearing — there is no second copy of the archive
+        to keep in step with the first. A long archive takes a few minutes on the Pi.
+      </p>
+    </div>
+    {{end}}{{end}}
 
     <p class="muted small">
       Frames are JPEGs on disk, not database rows: the readings database lives on the same

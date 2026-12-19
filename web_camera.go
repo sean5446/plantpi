@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,9 @@ func (s *Server) cameraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /camera/frames.json", s.cameraFrames)
 	mux.HandleFunc("GET /camera/frames/{name}", s.cameraFrame)
 	mux.HandleFunc("POST /camera/capture", s.cameraCapture)
+	mux.HandleFunc("POST /camera/timelapse", s.cameraRenderTimelapse)
+	mux.HandleFunc("GET /camera/timelapse.mp4", s.cameraTimelapse)
+	mux.HandleFunc("GET /camera/timelapse.json", s.cameraTimelapseState)
 }
 
 type cameraView struct {
@@ -40,6 +44,21 @@ type cameraView struct {
 	Span       string
 	Error      string
 	Message    string
+	Video      videoView
+	VideoFPS   int
+}
+
+// videoView is the timelapse film's state as the page needs it.
+type videoView struct {
+	Available bool // there is a camera archive at all
+	Ready     bool // a rendered file is on disk
+	Rendering bool
+	Stale     bool // frames have arrived since it was built
+	Frames    int
+	Size      string
+	Built     string
+	Error     string
+	Runtime   string // how long the film runs
 }
 
 // appendCameraWarning adds the camera to the "needs attention" list the
@@ -87,6 +106,11 @@ func (s *Server) cameraPage(w http.ResponseWriter, r *http.Request) {
 	if query.Get("captured") == "1" {
 		view.Message = "Frame captured."
 	}
+	if query.Get("rendering") == "1" {
+		view.Message = "Building the timelapse. This page will refresh when it is done."
+	}
+	view.Video = s.timelapseView(snap)
+	view.VideoFPS = camera.VideoFPS
 	if snap.Oldest != nil && snap.Latest != nil {
 		view.Span = snap.Oldest.Taken.Format("2006-01-02 15:04") +
 			" → " + snap.Latest.Taken.Format("2006-01-02 15:04")
@@ -197,6 +221,108 @@ func (s *Server) cameraCapture(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/camera?captured=1", http.StatusSeeOther)
+}
+
+// timelapseView gathers what the page shows about the rendered film.
+func (s *Server) timelapseView(snap camera.Snapshot) videoView {
+	if s.camera == nil || s.camera.Video() == nil {
+		return videoView{}
+	}
+	video := s.camera.Video()
+	state := video.State()
+	view := videoView{
+		Available: true,
+		Ready:     video.Ready(),
+		Rendering: state.Rendering,
+		Frames:    state.Frames,
+		Error:     state.Error,
+	}
+	if view.Ready {
+		view.Stale = video.Stale()
+	}
+	if state.Built != nil {
+		view.Built = state.Built.Format("2006-01-02 15:04")
+	}
+	if state.Bytes > 0 {
+		view.Size = humanBytes(state.Bytes)
+	}
+	if state.Frames > 0 {
+		view.Runtime = humanRuntime(state.Frames)
+	}
+	// A film built before this process started leaves no state behind, so
+	// the page would offer no hint of what is already on disk. The archive's
+	// own frame count is the honest stand-in until the next render.
+	if view.Ready && state.Built == nil {
+		view.Frames = snap.Frames
+		view.Runtime = humanRuntime(snap.Frames)
+		view.Stale = true
+	}
+	return view
+}
+
+// humanRuntime says how long the film runs, which is the thing people
+// actually want to know before clicking play.
+func humanRuntime(frames int) string {
+	seconds := float64(frames) / float64(camera.VideoFPS)
+	switch {
+	case seconds < 1:
+		return "under a second"
+	case seconds < 60:
+		return fmt.Sprintf("%.0f seconds", seconds)
+	default:
+		return fmt.Sprintf("%d min %02d s", int(seconds)/60, int(seconds)%60)
+	}
+}
+
+func (s *Server) cameraRenderTimelapse(w http.ResponseWriter, r *http.Request) {
+	fail := func(msg string) {
+		http.Redirect(w, r, "/camera?err="+url.QueryEscape(msg), http.StatusSeeOther)
+	}
+	if s.camera == nil || s.camera.Video() == nil {
+		fail("no camera archive to assemble")
+		return
+	}
+	video := s.camera.Video()
+	if video.State().Rendering {
+		http.Redirect(w, r, "/camera?rendering=1", http.StatusSeeOther)
+		return
+	}
+	if frames, err := s.camera.Frames(); err != nil || len(frames) == 0 {
+		fail("no frames to assemble yet")
+		return
+	}
+	// Detached from the request: a render outlives the redirect that started
+	// it, and on a Pi a season of stills takes minutes rather than seconds.
+	// The ceiling is there so a wedged ffmpeg cannot hold the lock forever.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		if err := video.Render(ctx); err != nil {
+			log.Printf("camera: timelapse render: %v", err)
+		}
+	}()
+	http.Redirect(w, r, "/camera?rendering=1", http.StatusSeeOther)
+}
+
+func (s *Server) cameraTimelapse(w http.ResponseWriter, r *http.Request) {
+	if s.camera == nil || s.camera.Video() == nil || !s.camera.Video().Ready() {
+		http.Error(w, "no timelapse has been built yet", http.StatusNotFound)
+		return
+	}
+	// ServeFile gives range requests, so a browser can scrub the video
+	// instead of downloading all of it before playing.
+	http.ServeFile(w, r, s.camera.Video().Path())
+}
+
+func (s *Server) cameraTimelapseState(w http.ResponseWriter, r *http.Request) {
+	state := camera.VideoState{}
+	if s.camera != nil && s.camera.Video() != nil {
+		state = s.camera.Video().State()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(state); err != nil {
+		log.Printf("camera: writing timelapse state: %v", err)
+	}
 }
 
 // humanBytes keeps the archive size readable on the page.

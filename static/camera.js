@@ -88,3 +88,25 @@
       empty.textContent = "Could not load frames: " + err;
     });
 })();
+
+// While a timelapse render is running the page has nothing to show but a
+// line of text, so it asks the server every few seconds and reloads once the
+// film is ready. Polling only exists while #rendering is on the page, so a
+// finished or idle page makes no requests at all.
+(function pollTimelapse() {
+  if (!document.getElementById('rendering')) return;
+  const tick = async () => {
+    try {
+      const state = await (await fetch('/camera/timelapse.json', { cache: 'no-store' })).json();
+      if (!state.rendering) {
+        location.href = '/camera';
+        return;
+      }
+    } catch {
+      // A failed poll is not worth reporting: the next one is 3s away, and
+      // the render carries on regardless of whether the page can see it.
+    }
+    setTimeout(tick, 3000);
+  };
+  setTimeout(tick, 3000);
+})();
