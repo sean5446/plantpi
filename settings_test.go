@@ -63,11 +63,13 @@ func TestLoadSettingsDefaults(t *testing.T) {
 	defer s.Close()
 
 	defaults := Settings{On: "18:00", Off: "23:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60, Camera: 900}
-	if got := loadSettings(s, defaults); got != defaults {
+	if got := loadSettings(s, defaults, minIntervalSeconds); got != defaults {
 		t.Errorf("unset settings = %+v, want defaults", got)
 	}
 
-	want := Settings{Enabled: true, On: "06:00", Off: "22:00", DHT: 90, Light: 45, Spectrum: 300, Soil: 600, History: 120, Camera: 600}
+	// Every interval here is at or above the floor, so this test stays about
+	// round-tripping what was stored. Clamping has its own test below.
+	want := Settings{Enabled: true, On: "06:00", Off: "22:00", DHT: 90, Light: 75, Spectrum: 300, Soil: 600, History: 120, Camera: 600}
 	raw, err := json.Marshal(want)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +77,7 @@ func TestLoadSettingsDefaults(t *testing.T) {
 	if err := s.SaveSettings(raw); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadSettings(s, defaults); got != want {
+	if got := loadSettings(s, defaults, minIntervalSeconds); got != want {
 		t.Errorf("loaded settings = %+v, want %+v", got, want)
 	}
 
@@ -85,7 +87,7 @@ func TestLoadSettingsDefaults(t *testing.T) {
 	if err := s.SaveSettings([]byte(`{"on":"06:00"}`)); err != nil {
 		t.Fatal(err)
 	}
-	got := loadSettings(s, defaults)
+	got := loadSettings(s, defaults, minIntervalSeconds)
 	if got.On != "06:00" || got.Off != defaults.Off || got.DHT != defaults.DHT {
 		t.Errorf("partial settings = %+v, want on=06:00 and other fields from defaults", got)
 	}
@@ -191,5 +193,38 @@ func TestDefaultSettingsClampsFastFlagsOutsideDemo(t *testing.T) {
 	cfg.Demo = true
 	if got := defaultSettings(cfg).DHT; got != 10 {
 		t.Errorf("demo DHT = %d, want the fast flag kept at 10", got)
+	}
+}
+
+// A stored interval below the floor is clamped on load, not rejected. It was
+// written by an older build or a demo instance, and refusing it here would
+// mean the service will not start after the upgrade that introduced the
+// floor -- the one failure mode a sampling interval should never cause.
+func TestLoadSettingsClampsStoredIntervalsInsteadOfRefusingThem(t *testing.T) {
+	s, err := store.Open(filepath.Join(t.TempDir(), "clamp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	defaults := Settings{On: "05:00", Off: "17:00", DHT: 60, Light: 60, Spectrum: 300, Soil: 300, History: 60, Camera: 14400}
+
+	raw, err := json.Marshal(Settings{On: "05:00", Off: "17:00",
+		DHT: 2, Light: 2, Spectrum: 2, Soil: 2, History: 2, Camera: 99999999})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSettings(raw); err != nil {
+		t.Fatal(err)
+	}
+
+	got := loadSettings(s, defaults, minIntervalSeconds)
+	if got.DHT != minIntervalSeconds || got.Soil != minIntervalSeconds {
+		t.Errorf("fast intervals not raised to the floor: %+v", got)
+	}
+	if got.Camera != maxIntervalSeconds {
+		t.Errorf("camera interval = %d, want it capped at %d", got.Camera, maxIntervalSeconds)
+	}
+	if err := got.Validate(minIntervalSeconds); err != nil {
+		t.Errorf("loaded settings still fail validation, so the service would not start: %v", err)
 	}
 }

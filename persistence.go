@@ -53,7 +53,7 @@ func persistReading(snap SensorSnapshot, plug PlugSnapshot) store.Reading {
 
 // loadSettings reads the JSON blob written by the config page and fills in
 // fields missing from older databases.
-func loadSettings(st *store.Store, defaults Settings) Settings {
+func loadSettings(st *store.Store, defaults Settings, floor int) Settings {
 	raw, ok, err := st.LoadSettings()
 	if err != nil || !ok {
 		return defaults
@@ -80,5 +80,11 @@ func loadSettings(st *store.Store, defaults Settings) Settings {
 			*field.value = field.fallback
 		}
 	}
+	// Stored intervals are clamped, not rejected. They were written by some
+	// earlier version of this program -- by a demo instance sampling every
+	// two seconds, or by a build from before the floor existed -- and a
+	// value the page would no longer accept must not be the reason the
+	// service refuses to boot on the next upgrade.
+	settings.clampIntervals(floor)
 	return settings
 }

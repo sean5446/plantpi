@@ -166,6 +166,18 @@ func (m *settingsManager) Get() Settings {
 
 func (m *settingsManager) Changed() <-chan struct{} { return m.changed }
 
+// clampIntervals pulls every sampling interval inside the allowed range.
+func (s *Settings) clampIntervals(floor int) {
+	for _, value := range []*int{&s.DHT, &s.Light, &s.Spectrum, &s.Soil, &s.History, &s.Camera} {
+		if *value < floor {
+			*value = floor
+		}
+		if *value > maxIntervalSeconds {
+			*value = maxIntervalSeconds
+		}
+	}
+}
+
 func (m *settingsManager) Apply(st Settings) error {
 	if err := st.Validate(m.minInterval); err != nil {
 		return err

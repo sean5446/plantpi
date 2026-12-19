@@ -79,7 +79,7 @@ func main() {
 	if cfg.Demo {
 		floor = 1
 	}
-	settings := newSettingsManagerWithFloor(floor, loadSettings(history, defaultSettings(cfg)), history, reader, timer, cam)
+	settings := newSettingsManagerWithFloor(floor, loadSettings(history, defaultSettings(cfg), floor), history, reader, timer, cam)
 	if err := settings.Apply(settings.Get()); err != nil {
 		log.Fatalf("settings: %v", err)
 	}
