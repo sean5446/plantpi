@@ -17,7 +17,7 @@
     /* The rendered film sits under the frame scrubber: the scrubber is for
        picking out a moment, the video for watching the whole thing. */
     .film { margin-top: 1.4rem; border-top: 1px solid var(--faint); padding-top: 1rem; }
-    .film video { aspect-ratio: 16 / 9; }
+    .film video, .film .gif { aspect-ratio: 16 / 9; }
     .film .toolbar { margin-top: .7rem; gap: .6rem; display: flex; align-items: center; flex-wrap: wrap; }
     .film .toolbar a { font-size: .9rem; }
   </style>
@@ -117,6 +117,42 @@
         Assembled on demand with ffmpeg at {{$.VideoFPS}} fps, so a frame the retention
         limits removed simply stops appearing — there is no second copy of the archive
         to keep in step with the first. A long archive takes a few minutes on the Pi.
+      </p>
+    </div>
+    {{end}}{{end}}
+
+    {{with .GIF}}{{if .Available}}
+    <div class="film">
+      <h3>GIF</h3>
+      {{if .Rendering}}
+        <p class="empty" id="rendering">Assembling the GIF&hellip;</p>
+      {{else if .Ready}}
+        <img class="shot gif" src="/camera/timelapse.gif" alt="Timelapse GIF">
+        <div class="facts">
+          {{if .Frames}}<span><b>Frames:</b> {{.Frames}}</span>{{end}}
+          {{with .Runtime}}<span><b>Runs for:</b> {{.}}</span>{{end}}
+          {{with .Size}}<span><b>Size:</b> {{.}}</span>{{end}}
+          {{with .Built}}<span><b>Built:</b> {{.}}</span>{{end}}
+        </div>
+        {{if .Sampled}}<p class="muted small">Sampled evenly across the whole archive to {{$.GIFMax}} frames, so it still covers the same span.</p>{{end}}
+      {{else}}
+        <p class="empty">No GIF built yet.</p>
+      {{end}}
+      {{if .Stale}}<p class="muted small">Frames have arrived since this was built — rebuild to include them.</p>{{end}}
+      {{with .Error}}<p class="error">{{.}}</p>{{end}}
+      <div class="toolbar">
+        <form method="post" action="/camera/timelapse">
+          <input type="hidden" name="format" value="gif">
+          <button type="submit"{{if .Rendering}} disabled{{end}}>{{if .Ready}}Rebuild GIF{{else}}Build GIF{{end}}</button>
+        </form>
+        {{if .Ready}}<a href="/camera/timelapse.gif" download>Download GIF</a>{{end}}
+      </div>
+      <p class="muted small">
+        Loops on its own and pastes anywhere a picture goes, which the MP4 does not.
+        It pays for that in bytes: every frame is its own 256-colour image with no
+        motion compensation, so it is far larger per second than the MP4 and would
+        band the greens without a palette built from the footage. Hence the smaller
+        frame and the {{$.GIFMax}}-frame cap.
       </p>
     </div>
     {{end}}{{end}}

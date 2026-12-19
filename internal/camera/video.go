@@ -17,11 +17,40 @@ import (
 // turning a season into a blur.
 const (
 	// VideoFPS is exported so the page can say how long the film runs.
-	VideoFPS    = 12
-	videoWidth  = 1280
-	videoHeight = 720
-	videoName   = "timelapse.mp4"
+	VideoFPS = 12
 )
+
+// Format is one way of packaging the archive.
+type Format struct {
+	Name   string // what the page calls it
+	File   string // filename inside the archive directory
+	Type   string // MIME type
+	Width  int
+	Height int
+	// MaxFrames caps how many stills go in, sampled evenly across the whole
+	// span rather than truncated, so a capped render still covers the same
+	// period at a coarser step. Zero means every frame.
+	MaxFrames int
+}
+
+// MP4 is the archive in full: H.264 holds a year of stills in a few
+// megabytes, seeks, and plays at a size worth looking at.
+var MP4 = Format{
+	Name: "MP4", File: "timelapse.mp4", Type: "video/mp4",
+	Width: 1280, Height: 720,
+}
+
+// GIF is the one you can paste anywhere. It plays in an <img>, loops on its
+// own and needs no player, which is what makes it the right thing to drop in
+// a README or a message -- but it stores every frame as its own 256-colour
+// image with no motion compensation, so it is an order of magnitude larger
+// per second than the MP4 and bands the greens that make up most of the
+// picture. Hence the smaller frame, the capped length, and a palette built
+// from the footage instead of a fixed one.
+var GIF = Format{
+	Name: "GIF", File: "timelapse.gif", Type: "image/gif",
+	Width: 480, Height: 270, MaxFrames: 240,
+}
 
 // ErrNoFrames is returned when there is nothing to assemble yet.
 var ErrNoFrames = errors.New("no frames to assemble")
@@ -47,20 +76,24 @@ type VideoState struct {
 // copy of the archive to keep in step with the first.
 type Video struct {
 	archive *Archive
+	format  Format
 	ffmpeg  string
 
 	mu    sync.Mutex
 	state VideoState
 }
 
-func NewVideo(archive *Archive) *Video {
-	return &Video{archive: archive, ffmpeg: "ffmpeg"}
+func NewVideo(archive *Archive, format Format) *Video {
+	return &Video{archive: archive, format: format, ffmpeg: "ffmpeg"}
 }
+
+// Format is how this renderer packages the archive.
+func (v *Video) Format() Format { return v.format }
 
 // Path is where the finished video lives. It sits beside the frames, where
 // the archive's own listing ignores it: List matches the frame naming scheme,
 // so the video is never counted as a still nor swept up by Prune.
-func (v *Video) Path() string { return filepath.Join(v.archive.Dir(), videoName) }
+func (v *Video) Path() string { return filepath.Join(v.archive.Dir(), v.format.File) }
 
 func (v *Video) State() VideoState {
 	v.mu.Lock()
@@ -70,8 +103,18 @@ func (v *Video) State() VideoState {
 
 // Ready reports whether a rendered video is on disk.
 func (v *Video) Ready() bool {
+	return v.Size() > 0
+}
+
+// Size is the finished file's size, read from disk rather than from render
+// state: the file outlives the process that built it, and after a restart
+// the state is empty while the film is still perfectly good.
+func (v *Video) Size() int64 {
 	info, err := os.Stat(v.Path())
-	return err == nil && info.Size() > 0
+	if err != nil {
+		return 0
+	}
+	return info.Size()
 }
 
 // Stale reports whether the archive has gained a frame since the video was
@@ -128,6 +171,8 @@ func (v *Video) run(ctx context.Context) (int, time.Time, error) {
 	if len(frames) == 0 {
 		return 0, time.Time{}, ErrNoFrames
 	}
+	newest := frames[len(frames)-1].Taken
+	frames = sampleFrames(frames, v.format.MaxFrames)
 
 	list, err := v.writeConcatList(frames)
 	if err != nil {
@@ -140,22 +185,7 @@ func (v *Video) run(ctx context.Context) (int, time.Time, error) {
 	tmp := v.Path() + ".new"
 	defer os.Remove(tmp)
 
-	cmd := exec.CommandContext(ctx, v.ffmpeg,
-		"-hide_banner", "-loglevel", "error", "-y",
-		"-f", "concat", "-safe", "0", "-i", list,
-		// Every frame is forced to one size: the capture resolution is a
-		// startup flag, so an archive can span a change to it, and ffmpeg
-		// refuses to concatenate stills that disagree about their shape.
-		"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1",
-			videoWidth, videoHeight, videoWidth, videoHeight),
-		"-r", fmt.Sprint(VideoFPS),
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-		"-pix_fmt", "yuv420p", "-movflags", "+faststart",
-		// Stated rather than inferred: the output carries a .new suffix
-		// until it is renamed into place, and ffmpeg picks the container
-		// from the extension unless it is told.
-		"-f", "mp4", tmp,
-	)
+	cmd := exec.CommandContext(ctx, v.ffmpeg, v.args(list, tmp)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if ctx.Err() != nil {
 			return 0, time.Time{}, ctx.Err()
@@ -165,7 +195,59 @@ func (v *Video) run(ctx context.Context) (int, time.Time, error) {
 	if err := os.Rename(tmp, v.Path()); err != nil {
 		return 0, time.Time{}, err
 	}
-	return len(frames), frames[len(frames)-1].Taken, nil
+	// The newest frame reported is the archive's, not the sample's, so a
+	// capped GIF is not treated as permanently out of date.
+	return len(frames), newest, nil
+}
+
+// fit scales each still into the output frame and pads the remainder, so a
+// change to the capture resolution part-way through the archive cannot stop
+// the render: ffmpeg refuses to concatenate stills of differing shapes.
+func (v *Video) fit() string {
+	return fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1",
+		v.format.Width, v.format.Height, v.format.Width, v.format.Height)
+}
+
+func (v *Video) args(list, out string) []string {
+	args := []string{
+		"-hide_banner", "-loglevel", "error", "-y",
+		"-f", "concat", "-safe", "0", "-i", list,
+	}
+	if v.format.File == GIF.File {
+		// One pass: the stream is split, a palette is generated from the
+		// footage itself and then applied. A fixed palette turns a frame
+		// that is mostly leaf into a handful of flat green steps.
+		args = append(args,
+			"-filter_complex", v.fit()+",split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+			"-r", fmt.Sprint(VideoFPS),
+			"-loop", "0",
+			"-f", "gif", out)
+		return args
+	}
+	return append(args,
+		"-vf", v.fit(),
+		"-r", fmt.Sprint(VideoFPS),
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+		"-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		// Stated rather than inferred: the output carries a .new suffix
+		// until it is renamed into place, and ffmpeg picks the container
+		// from the extension unless it is told.
+		"-f", "mp4", out)
+}
+
+// sampleFrames thins a long archive down to max frames, spread evenly over
+// the whole span. Taking the newest max frames instead would quietly turn a
+// year of growth into a film of last week.
+func sampleFrames(frames []Frame, max int) []Frame {
+	if max <= 0 || len(frames) <= max {
+		return frames
+	}
+	picked := make([]Frame, 0, max)
+	step := float64(len(frames)-1) / float64(max-1)
+	for i := 0; i < max; i++ {
+		picked = append(picked, frames[int(float64(i)*step+0.5)])
+	}
+	return picked
 }
 
 // writeConcatList builds ffmpeg's concat script. The demuxer is used rather

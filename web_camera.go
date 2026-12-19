@@ -28,6 +28,7 @@ func (s *Server) cameraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /camera/capture", s.cameraCapture)
 	mux.HandleFunc("POST /camera/timelapse", s.cameraRenderTimelapse)
 	mux.HandleFunc("GET /camera/timelapse.mp4", s.cameraTimelapse)
+	mux.HandleFunc("GET /camera/timelapse.gif", s.cameraTimelapseGIF)
 	mux.HandleFunc("GET /camera/timelapse.json", s.cameraTimelapseState)
 }
 
@@ -45,7 +46,9 @@ type cameraView struct {
 	Error      string
 	Message    string
 	Video      videoView
+	GIF        videoView
 	VideoFPS   int
+	GIFMax     int
 }
 
 // videoView is the timelapse film's state as the page needs it.
@@ -59,6 +62,7 @@ type videoView struct {
 	Built     string
 	Error     string
 	Runtime   string // how long the film runs
+	Sampled   bool   // the archive was thinned to fit the format's cap
 }
 
 // appendCameraWarning adds the camera to the "needs attention" list the
@@ -109,8 +113,10 @@ func (s *Server) cameraPage(w http.ResponseWriter, r *http.Request) {
 	if query.Get("rendering") == "1" {
 		view.Message = "Building the timelapse. This page will refresh when it is done."
 	}
-	view.Video = s.timelapseView(snap)
+	view.Video = s.timelapseView(snap, s.timelapseRenderer(camera.MP4))
+	view.GIF = s.timelapseView(snap, s.timelapseRenderer(camera.GIF))
 	view.VideoFPS = camera.VideoFPS
+	view.GIFMax = camera.GIF.MaxFrames
 	if snap.Oldest != nil && snap.Latest != nil {
 		view.Span = snap.Oldest.Taken.Format("2006-01-02 15:04") +
 			" → " + snap.Latest.Taken.Format("2006-01-02 15:04")
@@ -223,12 +229,23 @@ func (s *Server) cameraCapture(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/camera?captured=1", http.StatusSeeOther)
 }
 
-// timelapseView gathers what the page shows about the rendered film.
-func (s *Server) timelapseView(snap camera.Snapshot) videoView {
-	if s.camera == nil || s.camera.Video() == nil {
+// timelapseRenderer picks the renderer for a format, or nil when there is no
+// archive to render.
+func (s *Server) timelapseRenderer(format camera.Format) *camera.Video {
+	if s.camera == nil {
+		return nil
+	}
+	if format.File == camera.GIF.File {
+		return s.camera.GIF()
+	}
+	return s.camera.Video()
+}
+
+// timelapseView gathers what the page shows about one rendered film.
+func (s *Server) timelapseView(snap camera.Snapshot, video *camera.Video) videoView {
+	if video == nil {
 		return videoView{}
 	}
-	video := s.camera.Video()
 	state := video.State()
 	view := videoView{
 		Available: true,
@@ -243,11 +260,12 @@ func (s *Server) timelapseView(snap camera.Snapshot) videoView {
 	if state.Built != nil {
 		view.Built = state.Built.Format("2006-01-02 15:04")
 	}
-	if state.Bytes > 0 {
-		view.Size = humanBytes(state.Bytes)
+	if size := video.Size(); size > 0 {
+		view.Size = humanBytes(size)
 	}
 	if state.Frames > 0 {
 		view.Runtime = humanRuntime(state.Frames)
+		view.Sampled = video.Format().MaxFrames > 0 && snap.Frames > video.Format().MaxFrames
 	}
 	// A film built before this process started leaves no state behind, so
 	// the page would offer no hint of what is already on disk. The archive's
@@ -278,11 +296,15 @@ func (s *Server) cameraRenderTimelapse(w http.ResponseWriter, r *http.Request) {
 	fail := func(msg string) {
 		http.Redirect(w, r, "/camera?err="+url.QueryEscape(msg), http.StatusSeeOther)
 	}
-	if s.camera == nil || s.camera.Video() == nil {
+	format := camera.MP4
+	if r.FormValue("format") == "gif" {
+		format = camera.GIF
+	}
+	video := s.timelapseRenderer(format)
+	if video == nil {
 		fail("no camera archive to assemble")
 		return
 	}
-	video := s.camera.Video()
 	if video.State().Rendering {
 		http.Redirect(w, r, "/camera?rendering=1", http.StatusSeeOther)
 		return
@@ -305,19 +327,34 @@ func (s *Server) cameraRenderTimelapse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cameraTimelapse(w http.ResponseWriter, r *http.Request) {
-	if s.camera == nil || s.camera.Video() == nil || !s.camera.Video().Ready() {
+	s.serveTimelapse(w, r, camera.MP4)
+}
+
+func (s *Server) cameraTimelapseGIF(w http.ResponseWriter, r *http.Request) {
+	s.serveTimelapse(w, r, camera.GIF)
+}
+
+func (s *Server) serveTimelapse(w http.ResponseWriter, r *http.Request, format camera.Format) {
+	video := s.timelapseRenderer(format)
+	if video == nil || !video.Ready() {
 		http.Error(w, "no timelapse has been built yet", http.StatusNotFound)
 		return
 	}
 	// ServeFile gives range requests, so a browser can scrub the video
 	// instead of downloading all of it before playing.
-	http.ServeFile(w, r, s.camera.Video().Path())
+	http.ServeFile(w, r, video.Path())
 }
 
 func (s *Server) cameraTimelapseState(w http.ResponseWriter, r *http.Request) {
+	// The page polls one endpoint while either render is running, so the
+	// answer is "is anything still going", not the state of one format.
 	state := camera.VideoState{}
-	if s.camera != nil && s.camera.Video() != nil {
-		state = s.camera.Video().State()
+	for _, format := range []camera.Format{camera.MP4, camera.GIF} {
+		if video := s.timelapseRenderer(format); video != nil {
+			if current := video.State(); current.Rendering {
+				state = current
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(state); err != nil {

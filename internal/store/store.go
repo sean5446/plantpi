@@ -85,7 +85,13 @@ func Open(path string) (*Store, error) {
 		CREATE TABLE IF NOT EXISTS settings (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			value TEXT NOT NULL
-		);`)
+		);
+		CREATE TABLE IF NOT EXISTS events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			ts INTEGER NOT NULL,
+			note TEXT NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS events_ts ON events (ts);`)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
