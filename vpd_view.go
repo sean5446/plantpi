@@ -1,45 +1,102 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
 
-// vpdScaleMax is the top of the gauge, in kPa. It matches the VPD history
-// axis so the two read the same, and 2.0 is past the point where any
-// houseplant is already unhappy -- there is nothing above it worth drawing.
-const vpdScaleMax = 2.0
+	"plantpi/internal/sensors"
+)
 
-// vpdZone is one band of the comfort scale.
+// vpdScaleMax is the top of the gauge, in kPa of air VPD. It has to clear
+// the "too dry" boundary once that has been shifted onto the air scale,
+// which at 30 C sits near 2.1, and nothing above it is worth drawing.
+const vpdScaleMax = 2.5
+
+// vpdZone is one band of the comfort scale. UpTo is quoted in *leaf* VPD,
+// because that is the quantity every published growing range uses. It is
+// converted to the air scale before being drawn.
 type vpdZone struct {
-	UpTo    float64 // kPa; the last zone carries vpdScaleMax
-	Key     string  // CSS class
+	UpTo    float64
+	Key     string
 	Label   string
 	Meaning string
 }
 
-// vpdZones are the ranges quoted in greenhouse horticulture, which assume a
-// foliage plant in vegetative growth -- which is what sits under this lamp.
-//
-// Treat the boundaries as soft. The published figures are leaf VPD, and this
-// gauge plots air VPD, which runs a little higher because a leaf under a lamp
-// is a degree or two cooler than the air around it. A reading just over a
-// line is not a different regime, and a plant in flower or a tray of
-// cuttings wants a different band entirely.
+// vpdZones are the ranges quoted in greenhouse horticulture, for a foliage
+// plant in vegetative growth -- which is what sits under this lamp. They are
+// leaf-VPD figures, and the gauge draws air VPD, so each boundary is moved
+// up by the leaf-to-air gap at the current temperature before use. Reading
+// an air figure straight off a leaf scale overstates the dryness by a
+// quarter to half a kPa, which is a whole band.
 var vpdZones = []vpdZone{
 	{0.4, "wet", "Too humid", "Transpiration nearly stops, so the plant stops drawing nutrients up with it. Fungus and mould weather."},
 	{0.8, "humid", "Humid", "Gentle. Where you want cuttings and seedlings, a little damp for an established plant."},
 	{1.2, "ideal", "Ideal", "The band most foliage houseplants grow best in."},
 	{1.6, "dry", "Getting dry", "Still fine for a flowering plant, thirsty work for a leafy one. Expect to water more often."},
-	{vpdScaleMax, "arid", "Too dry", "The plant closes its stomata to save water, and growth stalls while it does. Wilting follows."},
+	{99, "arid", "Too dry", "The plant closes its stomata to save water, and growth stalls while it does. Wilting follows."},
 }
 
-// vpdVerdict is the zone a reading falls in. Anything above the scale is
-// still the top zone: there is no band beyond "too dry".
-func vpdVerdict(kPa float64) vpdZone {
+// vpdVerdict is the zone a *leaf* VPD falls in.
+func vpdVerdict(leafKPa float64) vpdZone {
 	for _, zone := range vpdZones {
-		if kPa < zone.UpTo {
+		if leafKPa < zone.UpTo {
 			return zone
 		}
 	}
 	return vpdZones[len(vpdZones)-1]
+}
+
+// vpdGauge is everything the template needs to draw the scale.
+type vpdGauge struct {
+	Zones    []vpdZoneView
+	Verdict  vpdZone
+	NeedlePc float64
+	Reading  float64 // air VPD, the measured figure
+	Leaf     float64 // leaf VPD, the estimate the verdict comes from
+	Gap      float64
+}
+
+type vpdZoneView struct {
+	vpdZone
+	WidthPct float64
+	Current  bool
+}
+
+func newVPDGauge(temperatureF, humidityPct float64) vpdGauge {
+	air := sensors.VapourPressureDeficitKPa(temperatureF, humidityPct)
+	leaf := sensors.LeafVapourPressureDeficitKPa(temperatureF, humidityPct)
+	gap := sensors.LeafToAirKPa(temperatureF)
+	verdict := vpdVerdict(leaf)
+
+	// Each boundary is a leaf figure plus the gap, which puts it where it
+	// belongs on an air-VPD track. The bands therefore shift slightly as
+	// the room warms, which is correct: the same air VPD is less demanding
+	// on a leaf when the air is cool.
+	zones := make([]vpdZoneView, len(vpdZones))
+	from := 0.0
+	for i, zone := range vpdZones {
+		to := zone.UpTo + gap
+		if i == len(vpdZones)-1 || to > vpdScaleMax {
+			to = vpdScaleMax
+		}
+		if to < from {
+			to = from
+		}
+		zones[i] = vpdZoneView{
+			vpdZone:  zone,
+			WidthPct: (to - from) / vpdScaleMax * 100,
+			Current:  zone.Key == verdict.Key,
+		}
+		from = to
+	}
+
+	return vpdGauge{
+		Zones:    zones,
+		Verdict:  verdict,
+		NeedlePc: vpdNeedlePct(air),
+		Reading:  air,
+		Leaf:     leaf,
+		Gap:      gap,
+	}
 }
 
 // vpdNeedlePct places the marker along the gauge, as a percentage. A reading
@@ -55,41 +112,12 @@ func vpdNeedlePct(kPa float64) float64 {
 	return pct
 }
 
-// vpdZoneWidthPct is how much of the track one zone occupies, so the bands
-// are drawn to scale rather than as five equal blocks.
-func vpdZoneWidthPct(i int) float64 {
-	from := 0.0
-	if i > 0 {
-		from = vpdZones[i-1].UpTo
-	}
-	return (vpdZones[i].UpTo - from) / vpdScaleMax * 100
-}
-
-// vpdGauge is everything the template needs to draw the scale.
-type vpdGauge struct {
-	Zones    []vpdZoneView
-	Verdict  vpdZone
-	NeedlePc float64
-	Reading  float64
-}
-
-type vpdZoneView struct {
-	vpdZone
-	WidthPct float64
-	Current  bool
-}
-
-func newVPDGauge(kPa float64) vpdGauge {
-	verdict := vpdVerdict(kPa)
-	zones := make([]vpdZoneView, len(vpdZones))
-	for i, zone := range vpdZones {
-		zones[i] = vpdZoneView{vpdZone: zone, WidthPct: vpdZoneWidthPct(i), Current: zone.Key == verdict.Key}
-	}
-	return vpdGauge{Zones: zones, Verdict: verdict, NeedlePc: vpdNeedlePct(kPa), Reading: kPa}
-}
-
-// Tip is the hover text: what the reading means, and the band it sits in.
+// Tip is the hover text. It names both figures, because the number on the
+// card is the measured one and the verdict comes from the estimate.
 func (g vpdGauge) Tip() string {
-	return fmt.Sprintf("%.2f kPa — %s. %s Ranges are for foliage plants in vegetative growth; cuttings prefer the humid band and flowering plants tolerate the dry one. Measured at air temperature, so it reads a little above the leaf VPD that growing guides quote.",
-		g.Reading, g.Verdict.Label, g.Verdict.Meaning)
+	return fmt.Sprintf(
+		"%.2f kPa measured at air temperature. At the leaf, which transpiration holds about %.0f °C cooler, that is roughly %.2f kPa — %s. %s "+
+			"Published ranges are leaf figures, so the bands are shifted by the %.2f kPa gap between the two at this temperature; comparing an air reading straight against them overstates the dryness. "+
+			"The ranges assume foliage in vegetative growth: cuttings prefer the humid band, flowering plants tolerate the dry one.",
+		g.Reading, sensors.LeafOffsetC, g.Leaf, g.Verdict.Label, g.Verdict.Meaning, g.Gap)
 }

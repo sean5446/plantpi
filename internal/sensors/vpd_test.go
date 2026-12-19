@@ -39,3 +39,47 @@ func TestVapourPressureDeficitClampsImpossibleHumidity(t *testing.T) {
 		t.Errorf("negative humidity = %v, want it clamped to the 0%% value %v", dry, full)
 	}
 }
+
+// The bug this pair exists to prevent: 73 F at 35 % RH is 1.80 kPa of air
+// VPD, which read against the published (leaf) ranges says "too dry" and is
+// wrong. The leaf figure is about 1.48, comfortably inside the band below.
+func TestLeafVPDReadsBelowAirVPD(t *testing.T) {
+	air := VapourPressureDeficitKPa(73, 35)
+	leaf := LeafVapourPressureDeficitKPa(73, 35)
+	if math.Abs(air-1.80) > 0.02 {
+		t.Errorf("air VPD = %.3f, want about 1.80", air)
+	}
+	if math.Abs(leaf-1.48) > 0.02 {
+		t.Errorf("leaf VPD = %.3f, want about 1.48", leaf)
+	}
+	if leaf >= air {
+		t.Errorf("leaf VPD %.3f is not below air VPD %.3f", leaf, air)
+	}
+	// The difference is exactly the gap used to redraw the bands.
+	if gap := LeafToAirKPa(73); math.Abs((air-leaf)-gap) > 1e-9 {
+		t.Errorf("air-leaf = %.4f but LeafToAirKPa says %.4f", air-leaf, gap)
+	}
+}
+
+// The gap is not a constant, which is why it cannot be a fixed offset baked
+// into the band boundaries.
+func TestLeafToAirGapGrowsWithTemperature(t *testing.T) {
+	cool, warm := LeafToAirKPa(64), LeafToAirKPa(86) // 18 C and 30 C
+	if cool < 0.2 || cool > 0.3 {
+		t.Errorf("gap at 18 C = %.3f, want about 0.25", cool)
+	}
+	if warm < 0.4 || warm > 0.5 {
+		t.Errorf("gap at 30 C = %.3f, want about 0.46", warm)
+	}
+	if warm <= cool {
+		t.Error("the gap should widen as it gets warmer")
+	}
+}
+
+func TestLeafVPDIsNeverNegative(t *testing.T) {
+	// Air at 100 % RH is already past saturation for a cooler leaf, which
+	// is dew forming, not a negative deficit.
+	if got := LeafVapourPressureDeficitKPa(75, 100); got != 0 {
+		t.Errorf("leaf VPD in saturated air = %v, want 0", got)
+	}
+}
