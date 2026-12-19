@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"time"
+
+	"plantpi/internal/sensors"
+)
 
 // SoilSnapshot is one calibrated capacitive probe.
 type SoilSnapshot struct {
@@ -30,6 +34,10 @@ type SensorSnapshot struct {
 	// the only air sensor plantpi could read; the fitted sensor may now be
 	// an AM2302 or an I2C SHT4x, and a status field that names the wrong
 	// chip is how a miswired sensor stays unnoticed.
+	// VPDkPa is derived from the two readings above, not measured, so it is
+	// only meaningful when the air sensor is.
+	VPDkPa float64 `json:"vpd_kpa,omitempty"`
+
 	DHTOK     bool   `json:"air_ok"`
 	DHTError  string `json:"air_error,omitempty"`
 	DHTStatus string `json:"air_status"`
@@ -95,6 +103,7 @@ func finalizeSensorSnapshot(snap *SensorSnapshot) {
 	settling := !snap.startedAt.IsZero() && time.Since(snap.startedAt) < sensorSettleWindow
 
 	snap.DHTStatus = statusFor(snap.DHTOK, snap.dhtLastGood, settling)
+	snap.VPDkPa = sensors.VapourPressureDeficitKPa(snap.TemperatureF, snap.HumidityPct)
 	snap.VEMLStatus = statusFor(snap.VEMLOK, snap.vemlLastGood, settling)
 	snap.ASStatus = statusFor(snap.ASOK, snap.asLastGood, settling)
 	for i := range snap.Soil {

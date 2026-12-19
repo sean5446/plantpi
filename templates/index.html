@@ -83,6 +83,10 @@
         <div class="label">Humidity {{template "connView" (conn "Air sensor" .Sensor.DHTStatus)}}</div>
         <div class="value"><a href="/history?metric=humidity">{{if .Sensor.DHTOK}}{{printf "%.1f" .Sensor.HumidityPct}} %{{else}}&mdash;{{end}}</a></div>
       </div>
+      <div class="metric">
+        <div class="label">VPD <span class="tip tip-wide" data-tip="Vapour pressure deficit: how much more water the air could hold, which is what the plant's transpiration actually responds to. Humidity alone says nothing without the temperature beside it. Most foliage houseplants sit happily between 0.8 and 1.2 kPa. Derived from the two readings here, and measured at air temperature rather than leaf temperature.">&#9432;</span></div>
+        <div class="value">{{if .Sensor.DHTOK}}{{printf "%.2f" .Sensor.VPDkPa}} kPa{{else}}&mdash;{{end}}</div>
+      </div>
     </div>
 
     <h3>Light</h3>

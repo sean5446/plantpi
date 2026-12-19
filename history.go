@@ -38,6 +38,7 @@ var historyRanges = []historyRange{
 
 var historyViews = []historyLink{
 	{"climate", "Climate"},
+	{"vpd", "VPD"},
 	{"light", "Light"},
 	{"spectrum", "Spectrum"},
 	{"moisture", "Moisture"},
@@ -135,6 +136,7 @@ var (
 	tempMin, tempMax       = framing(60, 90) // °F, the comfortable indoor span
 	percentMin, percentMax = framing(0, 100) // humidity and soil, the full domain
 	countMin, countMax     = floorAt(0)      // lux, white, spectral counts
+	vpdMin, vpdMax         = framing(0, 2)   // kPa, zero to about as dry as a room gets
 )
 
 // framing and floorAt build the optional bounds above. A nil bound means "no
@@ -149,6 +151,8 @@ func metricView(metric string) string {
 	switch {
 	case metric == "temp", metric == "humidity":
 		return "climate"
+	case metric == "vpd":
+		return "vpd"
 	case metric == "lux", metric == "white":
 		return "light"
 	case metric == "light":
@@ -246,6 +250,14 @@ func (s *Server) historySeries(view string) ([]historySeries, error) {
 				SuggestedMin: tempMin, SuggestedMax: tempMax},
 			{Metric: "humidity", Label: "Humidity", Unit: "%", Color: "#1565c0", Axis: "y1", Decimals: 1,
 				SuggestedMin: percentMin, SuggestedMax: percentMax},
+		}, nil
+	case "vpd":
+		// On its own, not beside temperature and humidity: a deficit of
+		// 1.1 kPa and a humidity of 47 % share no scale, and a third axis
+		// on a phone-width chart costs more than it explains.
+		return []historySeries{
+			{Metric: "vpd", Label: "Vapour pressure deficit", Unit: "kPa", Color: "#00796b", Axis: "y", Decimals: 2,
+				SuggestedMin: vpdMin, SuggestedMax: vpdMax},
 		}, nil
 	case "light":
 		return []historySeries{

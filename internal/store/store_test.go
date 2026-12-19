@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -268,5 +269,32 @@ func TestRollupStoresNullWhenAnHourHasNoReading(t *testing.T) {
 	}
 	if tempAvg.Valid {
 		t.Errorf("hourly temp = %v, want NULL for an hour with no reading", tempAvg.Float64)
+	}
+}
+
+// VPD is derived at read time, so it must appear for a reading that carries
+// both halves and stay absent for one that does not -- a row with a
+// temperature but no humidity cannot yield a deficit, and inventing one from
+// a half-failed sensor is exactly the kind of plausible wrong number the
+// nullable columns exist to prevent.
+func TestSeriesDerivesVPDOnlyWhenBothHalvesAreThere(t *testing.T) {
+	s := openTestStore(t)
+	now := time.Now()
+	if err := s.Save(Reading{Time: now.Add(-2 * time.Minute), TemperatureF: f64(76.3), HumidityPct: f64(47.2)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(Reading{Time: now.Add(-time.Minute), TemperatureF: f64(76.3)}); err != nil {
+		t.Fatal(err)
+	}
+
+	points, err := s.Series("vpd", now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 1 {
+		t.Fatalf("got %d VPD points, want 1 (the reading missing humidity must not produce one)", len(points))
+	}
+	if got := points[0].Value; math.Abs(got-1.634) > 0.01 {
+		t.Errorf("VPD = %.3f kPa, want about 1.63", got)
 	}
 }

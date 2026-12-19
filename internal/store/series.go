@@ -66,6 +66,11 @@ const (
 	metricColumn metricKind = iota
 	metricSpectrum
 	metricSoil
+	// metricDerived is computed from other columns at read time rather than
+	// stored. VPD is a pure function of temperature and humidity, so keeping
+	// a column for it would only create a third value that can disagree with
+	// the two it comes from.
+	metricDerived
 )
 
 type metricSpec struct {
@@ -106,6 +111,8 @@ func metricSpecFor(metric string) (metricSpec, error) {
 		return metricSpec{metric: metric, kind: metricColumn, column: "white"}, nil
 	case "light":
 		return metricSpec{metric: metric, kind: metricColumn, column: "light_on"}, nil
+	case "vpd":
+		return metricSpec{metric: metric, kind: metricDerived, column: "vpd"}, nil
 	}
 	if name, ok := strings.CutPrefix(metric, "spectrum:"); ok {
 		for i, channel := range sensors.AS7343ChannelNames {
@@ -201,6 +208,13 @@ func (s *Store) scanSeries(table string, specs []metricSpec, since, until time.T
 				}
 				if value.Valid {
 					series[spec.metric] = append(series[spec.metric], Point{Time: when, Value: value.Float64})
+				}
+			case metricDerived:
+				// Both halves must be present: an hour that averaged a
+				// temperature but no humidity cannot yield a deficit.
+				if spec.column == "vpd" && temp.Valid && humidity.Valid {
+					deficit := sensors.VapourPressureDeficitKPa(temp.Float64, humidity.Float64)
+					series[spec.metric] = append(series[spec.metric], Point{Time: when, Value: deficit})
 				}
 			case metricSpectrum:
 				if !channelsParsed {
