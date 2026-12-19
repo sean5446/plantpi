@@ -139,11 +139,11 @@ type settingsManager struct {
 	// runs faster than the page's floor on purpose.
 	minInterval int
 	value       Settings
-	store   *store.Store
-	sensor  *Sensor
-	timer   *Timer
-	camera  *camera.Camera
-	changed chan struct{}
+	store       *store.Store
+	sensor      *Sensor
+	timer       *Timer
+	camera      *camera.Camera
+	changed     chan struct{}
 }
 
 func newSettingsManager(value Settings, st *store.Store, sensor *Sensor, timer *Timer, cam *camera.Camera) *settingsManager {
