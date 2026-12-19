@@ -345,15 +345,24 @@ func (s *Server) serveTimelapse(w http.ResponseWriter, r *http.Request, format c
 	http.ServeFile(w, r, video.Path())
 }
 
+// formatState is one film's state: what the renderer remembers, plus what
+// the file on disk says regardless of which process built it.
+type formatState struct {
+	camera.VideoState
+	Ready bool  `json:"ready"`
+	Bytes int64 `json:"bytes"`
+	Stale bool  `json:"stale"`
+}
+
 func (s *Server) cameraTimelapseState(w http.ResponseWriter, r *http.Request) {
 	// The page polls this to answer "is anything still going", but the
 	// per-format state is reported too: an earlier version returned only
 	// the running render, so a failed one left an empty object and the
 	// reason for the failure was only in the log.
 	body := struct {
-		Rendering bool                         `json:"rendering"`
-		Formats   map[string]camera.VideoState `json:"formats"`
-	}{Formats: map[string]camera.VideoState{}}
+		Rendering bool                   `json:"rendering"`
+		Formats   map[string]formatState `json:"formats"`
+	}{Formats: map[string]formatState{}}
 
 	for _, format := range []camera.Format{camera.MP4, camera.GIF} {
 		video := s.timelapseRenderer(format)
@@ -361,7 +370,17 @@ func (s *Server) cameraTimelapseState(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		state := video.State()
-		body.Formats[format.Name] = state
+		// Ready and Bytes come from the file, not from the render state,
+		// which lives only in memory: after a restart the state is empty
+		// while the film is still on disk and still being served, and an
+		// endpoint answering "nothing here" about a file it will hand you
+		// is simply wrong.
+		body.Formats[format.Name] = formatState{
+			VideoState: state,
+			Ready:      video.Ready(),
+			Bytes:      video.Size(),
+			Stale:      video.Stale(),
+		}
 		body.Rendering = body.Rendering || state.Rendering
 	}
 
