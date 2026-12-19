@@ -19,7 +19,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if cfg.ADCAddr != 0x48 || cfg.DHTInterval != time.Minute ||
 		cfg.LightInterval != time.Minute || cfg.SpectrumInterval != 5*time.Minute ||
-		cfg.SoilInterval != 5*time.Minute || cfg.HistoryInterval != time.Minute ||
+		// Five minutes, deliberately: a row a minute is several times the
+		// SD-card writes for resolution the 24-hour chart cannot draw.
+		cfg.SoilInterval != 5*time.Minute || cfg.HistoryInterval != 5*time.Minute ||
 		cfg.DB != "plantpi.db" || cfg.LogFile != "plantpi.log" ||
 		cfg.LogMaxMB != 1 || cfg.LogKeep != 3 {
 		t.Errorf("unexpected defaults: %+v", cfg)

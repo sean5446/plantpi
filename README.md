@@ -429,7 +429,7 @@ obviously wrong rather than as a healthy 100 %.
 -light-interval    light level interval (default 1m)
 -spectrum-interval spectrum interval (default 5m)
 -soil-interval     soil moisture interval (default 5m)
--history-interval  history row interval (default 1m)
+-history-interval  history row interval (default 5m)
 -camera            capture stills from the Pi camera module (default true)
 -camera-dir        directory holding the timelapse JPEGs (default frames)
 -camera-interval   time between timelapse frames, while the grow light is on (default 4h)

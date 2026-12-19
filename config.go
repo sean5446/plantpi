@@ -122,7 +122,15 @@ func newFlagSet() (*flag.FlagSet, *configFlags) {
 	f.lightEvery = fs.Duration("light-interval", time.Minute, "how often to read the VEML7700 light level")
 	f.spectrumEvery = fs.Duration("spectrum-interval", 5*time.Minute, "how often to read the AS7343 spectrum")
 	f.soilEvery = fs.Duration("soil-interval", 5*time.Minute, "how often to read the soil probes")
-	f.historyEvery = fs.Duration("history-interval", time.Minute, "how often to write a history row")
+	// Five minutes, not one. Measured on an Orange Pi Zero 2W, a history
+	// row a minute cost about 65 MB of SD-card writes a day once SQLite
+	// was in WAL mode, and several times that before it -- flash wears by
+	// erase cycle, and a row touches several pages. Raw rows are pruned
+	// after a day anyway, and the hourly rollup that is kept for a year
+	// averages whatever samples it finds, so this costs nothing but
+	// resolution on the 24-hour chart: 288 points rather than 1440, which
+	// is still more than a phone-width plot can draw distinctly.
+	f.historyEvery = fs.Duration("history-interval", 5*time.Minute, "how often to write a history row")
 	f.db = fs.String("db", "plantpi.db", "SQLite settings/history file (empty disables persistence)")
 	f.logFile = fs.String("log-file", "plantpi.log", "log file (empty disables file logging)")
 	f.logMaxMB = fs.Int("log-max-mb", 1, "rotate the log file after this many MiB")
