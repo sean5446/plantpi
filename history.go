@@ -78,6 +78,17 @@ type historyPageView struct {
 	ChartJSON  template.JS
 	HasData    bool
 	Error      string
+	Events     []eventView
+	EventLimit int
+	Message    string
+}
+
+// eventView is one row of the list under the chart.
+type eventView struct {
+	N    int
+	ID   int64
+	When string
+	Note string
 }
 
 type seriesStats struct {
@@ -111,6 +122,16 @@ type chartPayload struct {
 	YMax   *float64      `json:"y_max,omitempty"`
 	Y1Min  *float64      `json:"y1_min,omitempty"`
 	Y1Max  *float64      `json:"y1_max,omitempty"`
+	Events []chartEvent  `json:"events,omitempty"`
+}
+
+// chartEvent is one marker on the time axis: something you did to the plant.
+// The chart draws a numbered line and the page lists the notes beneath it,
+// which stays readable on a phone where a label per line would not.
+type chartEvent struct {
+	N    int    `json:"n"`
+	At   int64  `json:"at"` // ms, matching the chart's labels
+	Note string `json:"note"`
 }
 
 // axisFraming is the range a metric should be read against, independent of the
@@ -208,6 +229,8 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 
 	view := historyPageView{
 		Active:     "history",
+		EventLimit: store.EventNoteLimit,
+		Message:    eventMessage(query.Get("event")),
 		Now:        time.Now().Format("2006-01-02 15:04:05 MST"),
 		View:       viewKey,
 		Title:      title,
@@ -227,6 +250,10 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 		} else {
 			view.Stats = stats
 			view.HasData = hasData
+			// Events are the same for every view and range: markers on the
+			// time axis, not a series, so they are attached after the
+			// chart is built rather than queried alongside the readings.
+			payload.Events, view.Events = s.historyEvents(rng)
 			raw, err := json.Marshal(payload)
 			if err != nil {
 				view.Error = err.Error()
@@ -240,6 +267,42 @@ func (s *Server) historyPage(w http.ResponseWriter, r *http.Request) {
 	if err := s.tmpl.ExecuteTemplate(w, "history.html", view); err != nil {
 		log.Printf("rendering history: %v", err)
 	}
+}
+
+// historyEvents loads the notes falling inside the window, numbered so the
+// marker on the chart and the row beneath it refer to each other.
+func (s *Server) historyEvents(rng historyRange) ([]chartEvent, []eventView) {
+	if s.history == nil {
+		return nil, nil
+	}
+	now := time.Now()
+	events, err := s.history.Events(now.Add(-rng.Dur), now)
+	if err != nil {
+		log.Printf("history: loading events: %v", err)
+		return nil, nil
+	}
+	marks := make([]chartEvent, 0, len(events))
+	rows := make([]eventView, 0, len(events))
+	for i, event := range events {
+		n := i + 1
+		marks = append(marks, chartEvent{N: n, At: event.Time.UnixMilli(), Note: event.Note})
+		rows = append(rows, eventView{N: n, ID: event.ID, When: event.Time.Format("2006-01-02 15:04"), Note: event.Note})
+	}
+	return marks, rows
+}
+
+func eventMessage(key string) string {
+	switch key {
+	case "added":
+		return "Event added."
+	case "deleted":
+		return "Event removed."
+	case "empty":
+		return "An event needs a note."
+	case "badtime":
+		return "That date and time could not be read."
+	}
+	return ""
 }
 
 func (s *Server) historySeries(view string) ([]historySeries, error) {

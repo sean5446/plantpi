@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /light", s.light)
 	mux.HandleFunc("GET /status", s.status)
 	mux.HandleFunc("GET /history", s.historyPage)
+	s.eventRoutes(mux)
 	mux.HandleFunc("GET /logs", redirectToSettings)
 	mux.HandleFunc("GET /logs.txt", s.logsText)
 	mux.HandleFunc("GET /healthz", s.healthz)

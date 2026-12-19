@@ -38,6 +38,7 @@
     </div>
   </div>
 
+  {{if .Message}}<p class="message">{{.Message}}</p>{{end}}
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
 
   <div class="card">
@@ -76,6 +77,50 @@
     </div>
   </div>
   {{end}}
+
+  <div class="card">
+    <h2>Events</h2>
+    <p class="muted small">
+      What you did, so a step change in a chart still makes sense in six months.
+      Markers are drawn on every chart in this range. Events are never pruned:
+      a year of them is a few kilobytes, and the note explaining a jump outlives
+      the readings around it.
+    </p>
+
+    {{if .Events}}
+    <ol class="events">
+      {{range .Events}}
+      <li>
+        <span class="ev-n">{{.N}}</span>
+        <span class="ev-when">{{.When}}</span>
+        <span class="ev-note">{{.Note}}</span>
+        <form method="post" action="/history/events/delete">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <input type="hidden" name="view" value="{{$.View}}">
+          <input type="hidden" name="range" value="{{$.Range}}">
+          <button type="submit" class="link" title="Remove this event">&times;</button>
+        </form>
+      </li>
+      {{end}}
+    </ol>
+    {{else}}
+    <p class="muted small">Nothing recorded in this range.</p>
+    {{end}}
+
+    <form method="post" action="/history/events" class="add-event">
+      <input type="hidden" name="view" value="{{.View}}">
+      <input type="hidden" name="range" value="{{.Range}}">
+      <label class="ev-note-field">Note
+        <input type="text" name="note" maxlength="{{.EventLimit}}" required
+               placeholder="Repotted, fed, moved to the south window">
+      </label>
+      <label>When
+        <input type="datetime-local" name="at">
+      </label>
+      <button type="submit">Add event</button>
+    </form>
+    <p class="muted small">Leave the time empty for now.</p>
+  </div>
 
   <script id="chart-data" type="application/json">{{.ChartJSON}}</script>
   {{if .HasData}}

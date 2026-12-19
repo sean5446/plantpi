@@ -178,3 +178,23 @@ summary { cursor: pointer; opacity: .8; }
   background: currentColor; border-radius: 999px; box-shadow: 0 0 0 .13rem Canvas; }
 .vpd-ticks { display: flex; justify-content: space-between; font-size: .65rem; margin-top: .2rem;
   color: color-mix(in srgb, currentColor 60%, transparent); }
+
+/* Events: the numbered rows under a history chart, matching the numbered
+   markers drawn on it. */
+.events { list-style: none; margin: .8rem 0; padding: 0; }
+.events li { display: flex; align-items: baseline; gap: .55rem; padding: .35rem 0;
+  border-bottom: 1px solid var(--faint); font-size: .9rem; }
+.events li:last-child { border-bottom: 0; }
+.ev-n { flex: none; width: 1.3rem; height: 1.3rem; border-radius: 999px; background: #94a3b8; color: #111;
+  font-size: .7rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.ev-when { flex: none; font-variant-numeric: tabular-nums; color: color-mix(in srgb, currentColor 65%, transparent); }
+.ev-note { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.events form { margin: 0; flex: none; }
+button.link { background: none; border: 0; color: inherit; opacity: .6; cursor: pointer;
+  font-size: 1.1rem; line-height: 1; padding: 0 .2rem; margin: 0; }
+button.link:hover { opacity: 1; }
+.add-event { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin-top: .6rem; }
+.add-event label { margin: 0; }
+.add-event .ev-note-field { flex: 1 1 18rem; }
+.add-event .ev-note-field input { width: 100%; }
+.add-event button { margin: 0; }
