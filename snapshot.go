@@ -41,6 +41,12 @@ type SensorSnapshot struct {
 	DHTOK     bool   `json:"air_ok"`
 	DHTError  string `json:"air_error,omitempty"`
 	DHTStatus string `json:"air_status"`
+	// DHTLastGood is when the air sensor last answered. The AM2302 misses a
+	// few percent of reads -- the protocol encodes bits as 26 vs 70 µs
+	// pulses, and any scheduling hiccup on a non-realtime kernel corrupts
+	// the frame -- so a single failure is normal and the reading beside it
+	// is still worth showing. Exported so the page can say how old it is.
+	DHTLastGood *time.Time `json:"air_last_good,omitempty"`
 
 	Lux        float64 `json:"lux,omitempty"`
 	WhiteCount uint16  `json:"veml7700_white_count,omitempty"`
@@ -103,6 +109,7 @@ func finalizeSensorSnapshot(snap *SensorSnapshot) {
 	settling := !snap.startedAt.IsZero() && time.Since(snap.startedAt) < sensorSettleWindow
 
 	snap.DHTStatus = statusFor(snap.DHTOK, snap.dhtLastGood, settling)
+	snap.DHTLastGood = snap.dhtLastGood
 	// Only once the air sensor has actually answered. Before that the
 	// snapshot holds zeros, and 0 °F at 0 % RH is a real pair of numbers
 	// that yields a real-looking 0.15 kPa -- a fabricated reading from a

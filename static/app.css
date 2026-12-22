@@ -198,3 +198,10 @@ button.link:hover { opacity: 1; }
 .add-event .ev-note-field { flex: 1 1 18rem; }
 .add-event .ev-note-field input { width: 100%; }
 .add-event button { margin: 0; }
+
+/* A reading the sensor failed to refresh. The AM2302 misses a few percent
+   of reads, so the number beside it is a minute old at worst and still the
+   truth about the room -- dimmed to say it is remembered, not blanked, which
+   made a routine miss look like a dead sensor. */
+.value.stale { opacity: .6; }
+.value .ago { font-size: .6em; font-weight: 400; opacity: .8; white-space: nowrap; }
